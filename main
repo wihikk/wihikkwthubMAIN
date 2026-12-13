@@ -62,8 +62,9 @@ end
 
 getgenv().PlayerScriptUnload = function()
     pcall(function()
-        if workspace.CurrentCamera then
-            workspace.CurrentCamera.FieldOfView = 70
+        if App and App.State and App.State.savedBaseFov ~= nil and workspace.CurrentCamera then
+            workspace.CurrentCamera.FieldOfView = App.State.savedBaseFov
+            App.State.savedBaseFov = nil
         end
     end)
 end
@@ -490,6 +491,7 @@ end
 
 do
     local drawGui = Instance.new("ScreenGui")
+    App.Drawing.drawGui = drawGui
     drawGui.Name = "CustomDrawingAdapter"
     drawGui.IgnoreGuiInset = true
     drawGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -1831,7 +1833,16 @@ App.UI.Factories.createSlider = function(name, parent, min, max, default, step, 
         local snappedPos = (visualVal - min) / (max - min)
         App.Services.TweenService:Create(SliderFill, TweenInfo.new(0.1, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Size = UDim2.new(snappedPos, 0, 1, 0)}):Play()
         ValueText.Text = tostring(val)
-        if callback then callback(val) end
+        if callback then
+            local okCb, errCb = xpcall(function()
+                return callback(val)
+            end, function(e)
+                return (debug and debug.traceback) and debug.traceback(tostring(e), 2) or tostring(e)
+            end)
+            if not okCb then
+                warn("[slider callback] " .. tostring(errCb))
+            end
+        end
     end
     App.State.uiUpdaters[settingKey] = updateVisual
 
@@ -2197,6 +2208,8 @@ function App.UI.Factories.createInfoModal(opts)
             table.insert(App.State.activeTweens, tw)
             tw:Play()
         end)
+    else
+        warn("[createInfoModal] triggerContainer is nil for: " .. tostring(textStr))
     end
     return modal
 end
@@ -2290,23 +2303,28 @@ function App.UI.Factories.createRenameModal(opts)
         modal.Visible = false
     end)
 
-    inputBox:GetPropertyChangedSignal("Text"):Connect(function()
-        if opts.validate then
-            local errMsg = opts.validate(inputBox.Text)
-            if errMsg then
-                warningLbl.Text = errMsg
-                warningLbl.Visible = true
-                changeBtn.TextColor3 = App.UI.Theme.TextSub
-                changeBtn.BackgroundColor3 = App.UI.Theme.OffColor
-            else
-                warningLbl.Visible = false
-                changeBtn.TextColor3 = Color3.fromRGB(0, 0, 0)
-                changeBtn.BackgroundColor3 = App.UI.Theme.Accent
-            end
+    local function runValidation(txt)
+        if not opts.validate then return true end
+        local res = opts.validate(txt)
+        if res == false or (type(res) == "string" and res ~= "") then
+            warningLbl.Text = (type(res) == "string" and res ~= "") and res or "invalid name"
+            warningLbl.Visible = true
+            changeBtn.TextColor3 = App.UI.Theme.TextSub
+            changeBtn.BackgroundColor3 = App.UI.Theme.OffColor
+            return false
         end
+        warningLbl.Visible = false
+        changeBtn.TextColor3 = Color3.fromRGB(0, 0, 0)
+        changeBtn.BackgroundColor3 = App.UI.Theme.Accent
+        return true
+    end
+
+    inputBox:GetPropertyChangedSignal("Text"):Connect(function()
+        runValidation(inputBox.Text)
     end)
 
     changeBtn.MouseButton1Click:Connect(function()
+        if not runValidation(inputBox.Text) then return end
         if opts.onConfirm then
             opts.onConfirm(inputBox.Text, modal)
         end
@@ -4793,12 +4811,7 @@ pcall(function()
     end))
 end)
 
-App.UI.Factories.createInfoModal({
-    container = App.UI.OilContainer,
-    text = "remember that everyone sees your nickname when you pick up a barrel",
-    width = 260,
-    height = 140
-})
+
 end
 end
 
@@ -5064,34 +5077,36 @@ do
     populateWeapons()
 end
 
-                local DevToolsGroup = App.UI.Factories.createGroup(App.UI.Pages.MiscLeft)
-                
-                App.UI.Factories.createActionButton("Dev Tools", DevToolsGroup, function()
-                    if App.State.devToolsUnlocked then
-                        if _G.devPanelOpen then return end
-                        _G.devPanelOpen = true
-                        if not App.UI.Windows.DevPanel.Visible then
-                            App.UI.Windows.DevPanel.Visible = true
-                            App.UI.Windows.DevPanel.Size = UDim2.new(0, 0, 0, 0)
-                        end
-                        App.Services.TweenService:Create(App.UI.Windows.DevPanel, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = UDim2.new(0, 280, 0, 280)}):Play()
-                    else
-                        if _G.devPassOpen then return end
-                        _G.devPassOpen = true
-                        App.UI.Windows.DPInput.Text = ""
-                        if not App.UI.Windows.DevPassModal.Visible then
-                            App.UI.Windows.DevPassModal.Visible = true
-                            App.UI.Windows.DevPassModal.BackgroundTransparency = 1
-                            App.UI.Windows.DevPassWindow.Size = UDim2.new(0, 0, 0, 0)
-                        end
-                        App.Services.TweenService:Create(App.UI.Windows.DevPassModal, TweenInfo.new(0.3), {BackgroundTransparency = 0.7}):Play()
-                        App.Services.TweenService:Create(App.UI.Windows.DevPassWindow, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = UDim2.new(0, 220, 0, 110)}):Play()
-                        
-                        task.delay(0.05, function() App.UI.Windows.DPInput:CaptureFocus() end)
-                    end
-                end)
-
 end
+end
+
+do
+    local DevToolsGroup = App.UI.Factories.createGroup(App.UI.Pages.MiscLeft)
+    
+    App.UI.Factories.createActionButton("Dev Tools", DevToolsGroup, function()
+        if App.State.devToolsUnlocked then
+            if _G.devPanelOpen then return end
+            _G.devPanelOpen = true
+            if not App.UI.Windows.DevPanel.Visible then
+                App.UI.Windows.DevPanel.Visible = true
+                App.UI.Windows.DevPanel.Size = UDim2.new(0, 0, 0, 0)
+            end
+            App.Services.TweenService:Create(App.UI.Windows.DevPanel, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = UDim2.new(0, 280, 0, 280)}):Play()
+        else
+            if _G.devPassOpen then return end
+            _G.devPassOpen = true
+            App.UI.Windows.DPInput.Text = ""
+            if not App.UI.Windows.DevPassModal.Visible then
+                App.UI.Windows.DevPassModal.Visible = true
+                App.UI.Windows.DevPassModal.BackgroundTransparency = 1
+                App.UI.Windows.DevPassWindow.Size = UDim2.new(0, 0, 0, 0)
+            end
+            App.Services.TweenService:Create(App.UI.Windows.DevPassModal, TweenInfo.new(0.3), {BackgroundTransparency = 0.7}):Play()
+            App.Services.TweenService:Create(App.UI.Windows.DevPassWindow, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = UDim2.new(0, 220, 0, 110)}):Play()
+            
+            task.delay(0.05, function() App.UI.Windows.DPInput:CaptureFocus() end)
+        end
+    end)
 end
 
 -- === MODULE: ui/windows/configs.lua ===
@@ -5147,30 +5162,48 @@ do
         title = "Rename Config",
         useMobileScale = false,
         validate = function(txt)
-            if txt == targetRenameCfg then return "names are same"
-            elseif txt == "" then return "it cant be empty"
-            elseif not sanitizeCfgName(txt) then return "invalid name"
-            elseif isfile and isfile("PlayerCfg_"..txt..".json") then return "This config already exist" end
+            local clean = sanitizeCfgName(txt)
+            if not clean then return (txt == "" and "it cant be empty" or "invalid name") end
+            if clean == targetRenameCfg then return "names are same" end
+            if isfile and isfile("PlayerCfg_" .. clean .. ".json") then return "This config already exist" end
             return nil
         end,
         onConfirm = function(newName, modal)
-            if newName == "" or newName == targetRenameCfg then return end
-            pcall(function()
-                if readfile and writefile and delfile then
-                    local oldData = readfile("PlayerCfg_"..targetRenameCfg..".json")
-                    writefile("PlayerCfg_"..newName..".json", oldData)
-                    delfile("PlayerCfg_"..targetRenameCfg..".json")
-                    if App.State.favorites[targetRenameCfg] ~= nil then
-                        App.State.favorites[newName] = App.State.favorites[targetRenameCfg]
-                        App.State.favorites[targetRenameCfg] = nil
-                        saveFavorites()
-                    end
-                    if currentConfigName == targetRenameCfg then
-                        currentConfigName = newName
-                        if ConfigTextBox then ConfigTextBox.Text = newName end
-                    end
-                end
-            end)
+            local cleanNew = sanitizeCfgName(newName)
+            local cleanOld = sanitizeCfgName(targetRenameCfg)
+            if not cleanNew or not cleanOld or cleanNew == cleanOld then return end
+            local oldPath = "PlayerCfg_" .. cleanOld .. ".json"
+            local newPath = "PlayerCfg_" .. cleanNew .. ".json"
+            if isfile and isfile(newPath) then return end
+            if not (readfile and writefile and delfile) then
+                warn("[config] file API unavailable for rename")
+                return
+            end
+            local okRead, oldData = pcall(readfile, oldPath)
+            if not okRead or type(oldData) ~= "string" then
+                warn("[config] failed to read '" .. oldPath .. "': " .. tostring(oldData))
+                if App.UI.sendBindNotification then App.UI.sendBindNotification("Failed to read config", "red") end
+                return
+            end
+            local okWrite, writeErr = pcall(writefile, newPath, oldData)
+            if not okWrite or (isfile and not isfile(newPath)) then
+                warn("[config] failed to write '" .. newPath .. "': " .. tostring(writeErr))
+                if App.UI.sendBindNotification then App.UI.sendBindNotification("Failed to save renamed config", "red") end
+                return
+            end
+            local okDel, delErr = pcall(delfile, oldPath)
+            if not okDel then
+                warn("[config] renamed to '" .. newPath .. "', but failed to delete '" .. oldPath .. "': " .. tostring(delErr))
+            end
+            if App.State.favorites[cleanOld] ~= nil then
+                App.State.favorites[cleanNew] = App.State.favorites[cleanOld]
+                App.State.favorites[cleanOld] = nil
+                saveFavorites()
+            end
+            if currentConfigName == cleanOld then
+                currentConfigName = cleanNew
+                if ConfigTextBox then ConfigTextBox.Text = cleanNew end
+            end
             modal.Visible = false
             if refreshConfigs then refreshConfigs(true) end
         end
@@ -5811,24 +5844,27 @@ do
     table.insert(App.State.scriptConnections, fovConn)
     local fovWasCustom = false
     App.Services.RunService:BindToRenderStep(fovUpdateId, Enum.RenderPriority.Camera.Value, function()
-        if App.State.Camera then
+        local cam = workspace.CurrentCamera or App.State.Camera
+        if cam then
             if App.State.settings.customFovToggle then
-                fovWasCustom = true
+                if not fovWasCustom then
+                    App.State.savedBaseFov = cam.FieldOfView
+                    fovWasCustom = true
+                end
                 local targetFov = App.State.settings.customFovValue or 70
                 if tick() < fovAnimEnd then
-                    App.State.Camera.FieldOfView = App.State.Camera.FieldOfView + (targetFov - App.State.Camera.FieldOfView) * 0.1
+                    cam.FieldOfView = cam.FieldOfView + (targetFov - cam.FieldOfView) * 0.1
                 else
-                    App.State.Camera.FieldOfView = targetFov
+                    cam.FieldOfView = targetFov
                 end
             elseif fovWasCustom then
-                if App.State.Camera.FieldOfView ~= 70 then
-                    App.State.Camera.FieldOfView = App.State.Camera.FieldOfView + (70 - App.State.Camera.FieldOfView) * 0.1
-                    if math.abs(App.State.Camera.FieldOfView - 70) < 0.5 then
-                        App.State.Camera.FieldOfView = 70
-                        fovWasCustom = false
-                    end
+                local baseFov = App.State.savedBaseFov or 70
+                if math.abs(cam.FieldOfView - baseFov) >= 0.5 then
+                    cam.FieldOfView = cam.FieldOfView + (baseFov - cam.FieldOfView) * 0.1
                 else
+                    cam.FieldOfView = baseFov
                     fovWasCustom = false
+                    App.State.savedBaseFov = nil
                 end
             end
         end
@@ -6301,6 +6337,12 @@ end
 App.UI.Factories.createToggle("Auto Crates", AutoFarmGroup, "autoCrates")
 
 App.UI.OilContainer = App.UI.Factories.createToggle("Auto Oil", AutoFarmGroup, "autoOil")
+App.UI.Factories.createInfoModal({
+    container = App.UI.OilContainer,
+    text = "remember that everyone sees your nickname when you pick up a barrel",
+    width = 260,
+    height = 140
+})
 
 local function getCashGiverPart()
     local team = App.State.LocalPlayer.Team
@@ -6346,6 +6388,10 @@ local CollectCashGroup = App.UI.Factories.createGroup(App.UI.Pages.AutoRight)
 App.UI.Factories.createActionButton("Collect Cash", CollectCashGroup, collectCash)
 
 
+end
+end
+end
+
 -- App: App.UI.FreeCamContainer
 do
     local g = App.UI.Factories.createGroup(App.UI.Pages.BindsLeft)
@@ -6360,21 +6406,16 @@ do
     g = App.UI.Factories.createGroup(App.UI.Pages.MiscLeft)
     App.UI.Factories.createToggle("Anti AFK", g, "antiAfk")
 
-                    App.UI.FreeCamContainer = App.UI.Factories.createToggle("Free Cam", g, "freeCam")
-                App.UI.Factories.createSlider("Free Cam Speed", g, 5, 1000, App.State.settings.freeCamSpeed, 5, "freeCamSpeed")
+    App.UI.FreeCamContainer = App.UI.Factories.createToggle("Free Cam", g, "freeCam")
+    App.UI.Factories.createSlider("Free Cam Speed", g, 5, 1000, App.State.settings.freeCamSpeed, 5, "freeCamSpeed")
 end
 
-if App.State.isWarTycoon then
-    App.UI.Factories.createInfoModal({
-        container = App.UI.FreeCamContainer,
-        text = "u can boost ur speed by pressing left shift btw",
-        width = 260,
-        height = 100
-    })
-end
-end
-end
-end
+App.UI.Factories.createInfoModal({
+    container = App.UI.FreeCamContainer,
+    text = "u can boost ur speed by pressing left shift btw",
+    width = 260,
+    height = 100
+})
 
 end, function(err)
     if debug and debug.traceback then
@@ -6384,7 +6425,20 @@ end, function(err)
 end)
 if not okUIInit then
     App.State.isLoaded = false
+    App.State.isScriptActive = false
     warn("[UI Init Error] " .. tostring(errUIInit))
+    for _, conn in pairs(App.State.scriptConnections) do
+        pcall(function() conn:Disconnect() end)
+    end
+    table.clear(App.State.scriptConnections)
+    for _, tw in ipairs(App.State.activeTweens) do
+        pcall(function() tw:Cancel() end)
+    end
+    table.clear(App.State.activeTweens)
+    pcall(function() if App.UI.ScreenGui then App.UI.ScreenGui:Destroy() end end)
+    pcall(function() if App.UI.StatsGui then App.UI.StatsGui:Destroy() end end)
+    pcall(function() if App.UI.NotifGui then App.UI.NotifGui:Destroy() end end)
+    pcall(function() if App.Drawing.drawGui then App.Drawing.drawGui:Destroy() end end)
     return
 end
 
@@ -7289,35 +7343,6 @@ App.Features.isVehicleOccupied = function(model)
                     local p0, p1 = child.Part0, child.Part1
                     if (p0 and p0.Parent and p0.Parent:FindFirstChildOfClass("Humanoid")) or (p1 and p1.Parent and p1.Parent:FindFirstChildOfClass("Humanoid")) then
                         return true
-                    end
-                end
-            end
-        end
-    end
-    for attrName, attrVal in pairs(char:GetAttributes()) do
-        if attrVal == true then
-            local la = string.lower(tostring(attrName))
-            if string.find(la, "carry", 1, true) or string.find(la, "hold", 1, true)
-                or string.find(la, "crate", 1, true) or string.find(la, "barrel", 1, true)
-                or string.find(la, "oil", 1, true) or string.find(la, "box", 1, true) then
-                return true
-            end
-        end
-    end
-    for _, cp in ipairs(char:GetChildren()) do
-        if cp:IsA("BasePart") and cp.GetConnectedParts then
-            local okConn, parts = pcall(function() return cp:GetConnectedParts(true) end)
-            if okConn and type(parts) == "table" then
-                for _, p in ipairs(parts) do
-                    if p and not p:IsDescendantOf(char) then
-                        local full = string.lower(p:GetFullName())
-                        if string.find(full, "collectibles", 1, true)
-                            or string.find(full, "crate", 1, true)
-                            or string.find(full, "barrel", 1, true)
-                            or string.find(full, "oil", 1, true)
-                            or string.find(full, "medal", 1, true) then
-                            return true
-                        end
                     end
                 end
             end
@@ -8679,6 +8704,8 @@ end)
                                 local isAirdropTarget = string.find(lowerObjName, "airdrop_", 1, true) ~= nil
                                     or lowerObjName == "medalbox"
                                     or string.find(lowerObjName, "medalbox", 1, true) ~= nil
+                                    or string.find(lowerObjName, "research", 1, true) ~= nil
+                                    or ((string.find(lowerObjName, "money", 1, true) ~= nil or string.find(lowerObjName, "cash", 1, true) ~= nil) and not string.find(lowerObjName, "crate", 1, true))
                                 local validContainer = obj:IsA("Model") or (obj:IsA("BasePart") and (obj.Parent == collectibles or not obj.Parent:IsA("Model")))
                                 if validContainer and isAirdropTarget and isAirdropTypeAllowed(obj.Name) then
                                     if ignoredAirdrops[obj] and (tick() - ignoredAirdrops[obj] < 300) then
@@ -8723,14 +8750,28 @@ end)
                             
                             local prompt = targetObj:FindFirstChildWhichIsA("ProximityPrompt", true)
                             if prompt then
+                                local lowerName = string.lower(targetObj.Name)
+                                local isInstant = string.find(lowerName, "research", 1, true) ~= nil
+                                    or string.find(lowerName, "money", 1, true) ~= nil
+                                    or string.find(lowerName, "cash", 1, true) ~= nil
                                 local waitStart = tick()
-                                while not prompt.Enabled and tick() - waitStart < 5 and App.State.isScriptActive do task.wait(0.1) end
-                                task.wait(1)
+                                while not prompt.Enabled and tick() - waitStart < 5 and App.State.isScriptActive do task.wait(0.05) end
+                                if not isInstant then
+                                    task.wait(1)
+                                end
                                 
                                 if App.State.settings.autoAirdrop and prompt.Enabled then
-                                    local lowerName = string.lower(targetObj.Name)
                                     hrp.Anchored = true
-                                    triggerPromptBurst(prompt, "autoAirdrop", 5, 0.12)
+                                    if isInstant and fireproximityprompt then
+                                        for _ = 1, 3 do
+                                            if not App.State.isScriptActive or not App.State.settings.autoAirdrop then break end
+                                            if not prompt.Parent or not prompt.Enabled then break end
+                                            pcall(fireproximityprompt, prompt)
+                                            task.wait(0.03)
+                                        end
+                                    else
+                                        triggerPromptBurst(prompt, "autoAirdrop", isInstant and 3 or 5, isInstant and 0.03 or 0.12)
+                                    end
                                     hrp.Anchored = false
 
                                     local nowCarrying = isCarryingCollectible(char)
@@ -8750,7 +8791,9 @@ end)
                                         airdropFails[targetObj] = 1
                                     end
                                 end
-                                task.wait(0.5)
+                                if not isInstant then
+                                    task.wait(0.5)
+                                end
                             else
                                 returnToOriginalPos(hrp)
                             end
@@ -9505,6 +9548,8 @@ do
     App.Core_Unload = function()
         if not App.State.isLoaded then return end
         App.State.isLoaded = false
+        local wasCustomFov = App.State.settings.customFovToggle or (App.State.savedBaseFov ~= nil)
+        local restoreFov = App.State.savedBaseFov or 70
         App.State.settings.customFovToggle = false
         -- stop the auto-farm features so their loops can finish and put the character back
         for _, key in ipairs({ "autoBuild", "autoCrates", "autoOil", "autoAirdrop" }) do App.State.settings[key] = false end
@@ -9531,8 +9576,9 @@ do
             fadeOut(App.UI.ScreenGui)
             fadeOut(App.UI.StatsGui)
             fadeOut(App.UI.NotifGui)
-            if App.State.Camera and App.State.settings.customFovToggle then
-                ts:Create(App.State.Camera, TweenInfo.new(fadeTime, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {FieldOfView = 70}):Play()
+            local cam = workspace.CurrentCamera or App.State.Camera
+            if cam and wasCustomFov then
+                ts:Create(cam, TweenInfo.new(fadeTime, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {FieldOfView = restoreFov}):Play()
             end
 
             local allDrawings = {}
@@ -9601,7 +9647,11 @@ do
         task.wait(0.2)
         for name, restore in pairs(App.Features.farmRestore) do guarded("autofarm " .. name, restore) end
 
-        if App.State.Camera then App.State.Camera.FieldOfView = 70 end
+        if wasCustomFov then
+            local cam = workspace.CurrentCamera or App.State.Camera
+            if cam then cam.FieldOfView = restoreFov end
+        end
+        App.State.savedBaseFov = nil
 
         if App.Features.updateNoFallDmgState then pcall(function() App.Features.updateNoFallDmgState(false) end) end
         for _, connection in pairs(App.State.scriptConnections) do pcall(function() connection:Disconnect() end) end
