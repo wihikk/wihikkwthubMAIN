@@ -198,7 +198,10 @@ end
 App.State.execState.tweenUnderground = function(hrp, targetCFrame, settingKey)
     if not hrp or not hrp.Parent then return false end
     local ts = App.Services.TweenService
+    local hum = hrp.Parent and hrp.Parent:FindFirstChildOfClass("Humanoid")
     local wasAnchored = hrp.Anchored
+    local wasPlatformStand = hum and hum.PlatformStand or false
+    if hum then hum.PlatformStand = true end
     if (App.State.tweenNoFallCount or 0) == 0 then
         App.State.tweenPrevNoFallDmg = App.State.settings.noFallDmg
     end
@@ -213,35 +216,31 @@ App.State.execState.tweenUnderground = function(hrp, targetCFrame, settingKey)
     local okRun, result = pcall(function()
     local function playSegment(destCF)
         if not hrp or not hrp.Parent or not App.State.isScriptActive or not App.State.settings[settingKey] then return false end
-        local dist = (hrp.Position - destCF.Position).Magnitude
+        local startCF = hrp.CFrame
+        local dist = (startCF.Position - destCF.Position).Magnitude
         if dist < 0.5 then
             hrp.CFrame = destCF
             return true
         end
-        local speed = 50
-        local tweenInfo = TweenInfo.new(dist / speed, Enum.EasingStyle.Linear)
-        local tween = ts:Create(hrp, tweenInfo, {CFrame = destCF})
-        _G.currentCollectorTween = tween
-        if App.State.activeTweens then pcall(function() table.insert(App.State.activeTweens, tween) end) end
-        tween:Play()
-
-        local tweenCompleted = false
-        local conn = tween.Completed:Connect(function() tweenCompleted = true end)
-
-        while not tweenCompleted and App.State.isScriptActive and App.State.settings[settingKey] and hrp.Parent do
-            task.wait(0.1)
-        end
-
-        if not (App.State.isScriptActive and App.State.settings[settingKey] and hrp.Parent) then
-            pcall(function() tween:Cancel() end)
-        end
-        if conn then conn:Disconnect() end
-        if App.State.activeTweens then
-            for ti = #App.State.activeTweens, 1, -1 do
-                if App.State.activeTweens[ti] == tween then table.remove(App.State.activeTweens, ti) break end
+        local speed = 120
+        local duration = math.max(dist / speed, 0.05)
+        local elapsed = 0
+        while elapsed < duration and App.State.isScriptActive and App.State.settings[settingKey] and hrp.Parent do
+            local dt = App.Services.RunService.Heartbeat:Wait()
+            elapsed = elapsed + (dt or 0.016)
+            local alpha = math.clamp(elapsed / duration, 0, 1)
+            if hrp and hrp.Parent then
+                hrp.Anchored = true
+                hrp.AssemblyLinearVelocity = Vector3.zero
+                hrp.AssemblyAngularVelocity = Vector3.zero
+                hrp.CFrame = startCF:Lerp(destCF, alpha)
             end
         end
-        return tweenCompleted and App.State.isScriptActive and App.State.settings[settingKey] and hrp.Parent ~= nil
+        if App.State.isScriptActive and App.State.settings[settingKey] and hrp.Parent then
+            hrp.CFrame = destCF
+            return true
+        end
+        return false
     end
 
     local ok = false
@@ -264,6 +263,9 @@ App.State.execState.tweenUnderground = function(hrp, targetCFrame, settingKey)
         hrp.AssemblyLinearVelocity = Vector3.zero
         hrp.AssemblyAngularVelocity = Vector3.zero
         hrp.Anchored = wasAnchored
+    end
+    if hum and hum.Parent then
+        hum.PlatformStand = wasPlatformStand
     end
     App.State.tweenNoFallCount = math.max(0, (App.State.tweenNoFallCount or 1) - 1)
     if App.State.tweenNoFallCount == 0 then
@@ -382,40 +384,36 @@ table.insert(App.State.scriptConnections, App.Services.UserInputService.InputBeg
 end))
 table.insert(App.State.scriptConnections, App.Services.UserInputService.InputEnded:Connect(function(i) App.State.freecamKeys[i.KeyCode] = false end))
 
-App.State.findTycoonSpawnPart = function(tycoonModel, teamObj, allowWorkspaceScan)
-    local lp = App.State.LocalPlayer
-    if lp and lp.RespawnLocation and lp.RespawnLocation:IsA("BasePart") then
-        return lp.RespawnLocation
-    end
-    if tycoonModel then
-        local ess = tycoonModel:FindFirstChild("Essentials")
-        local vis = ess and ess:FindFirstChild("Spawn Visualizer")
-        if vis and vis:IsA("BasePart") then return vis end
+App.State.getBaseCashPointCFrame = function()
+    local team = App.State.LocalPlayer and App.State.LocalPlayer.Team
+    if not team or string.lower(team.Name) == "loading" then return nil end
+    local tMain = workspace:FindFirstChild("Tycoon") or workspace:FindFirstChild("tycoon")
+    local tycoonsFolder = tMain and (tMain:FindFirstChild("Tycoons") or tMain:FindFirstChild("tycoons"))
+    local teamTycoon = tycoonsFolder and tycoonsFolder:FindFirstChild(team.Name)
+    local ess = teamTycoon and teamTycoon:FindFirstChild("Essentials")
+    local giver = ess and ess:FindFirstChild("CashGiverMain1")
+    if not giver then return nil end
+    local cube = giver:FindFirstChild("Cube.092", true)
+    if cube and cube:IsA("BasePart") then return cube.CFrame + Vector3.new(0, 3, 0) end
+    if giver:IsA("BasePart") then return giver.CFrame + Vector3.new(0, 3, 0) end
+    if giver:IsA("Model") and giver.PrimaryPart then return giver.PrimaryPart.CFrame + Vector3.new(0, 3, 0) end
+    local part = giver:FindFirstChildWhichIsA("BasePart", true)
+    return part and (part.CFrame + Vector3.new(0, 3, 0)) or nil
+end
 
-        for _, obj in ipairs(tycoonModel:GetDescendants()) do
-            if obj:IsA("SpawnLocation") then
-                return obj
-            end
-        end
-    end
-
-    if allowWorkspaceScan and teamObj then
-        for _, obj in ipairs(workspace:GetDescendants()) do
-            if obj:IsA("SpawnLocation") and not obj.Neutral and obj.TeamColor == teamObj.TeamColor then
-                return obj
-            end
-        end
-    end
+App.State.findTycoonSpawnPart = function(tycoonModel)
+    if not tycoonModel then return nil end
+    local ess = tycoonModel:FindFirstChild("Essentials")
+    local vis = ess and ess:FindFirstChild("Spawn Visualizer")
+    if vis and vis:IsA("BasePart") then return vis end
     return nil
 end
 
 task.spawn(function()
     if not App.State.isWarTycoon then return end
-    local tryingNotifSent = false
     local foundNotifSent = false
     local sawLoadingState = (App.State.LocalPlayer.Team == nil or string.lower(App.State.LocalPlayer.Team.Name) == "loading")
     local preTeamPos = nil
-    local lastWsScan = 0
 
     local function getMyTycoon()
         local team = App.State.LocalPlayer.Team
@@ -455,15 +453,6 @@ task.spawn(function()
         end
     end
 
-    local function checkRespawnLocation()
-        local rl = App.State.LocalPlayer and App.State.LocalPlayer.RespawnLocation
-        if rl and rl:IsA("BasePart") then
-            setExactSpawn(rl.CFrame + Vector3.new(0, 3, 0))
-            return true
-        end
-        return false
-    end
-
     table.insert(App.State.scriptConnections, App.State.LocalPlayer.CharacterAdded:Connect(function(char)
         task.spawn(tryCaptureCharacterSpawn, char)
     end))
@@ -476,60 +465,14 @@ task.spawn(function()
         if not team or string.lower(team.Name) == "loading" then
             sawLoadingState = true
             if hrp then preTeamPos = hrp.Position end
-        else
-            local tycoon = getMyTycoon()
-            local now = tick()
-            local allowWs = (now - lastWsScan) >= 3
-            if allowWs then lastWsScan = now end
-
-            local ess = tycoon and tycoon:FindFirstChild("Essentials")
-            local vis = ess and ess:FindFirstChild("Spawn Visualizer")
-            if vis and vis:IsA("BasePart") then
-                setExactSpawn(vis.CFrame + Vector3.new(0, 3, 0))
+        elseif sawLoadingState and hrp and preTeamPos and (hrp.Position - preTeamPos).Magnitude > 60 then
+            task.wait(0.25)
+            if hrp and hrp.Parent then
+                setExactSpawn(hrp.CFrame)
                 break
             end
-
-            if App.State.baseSpawnCFrame == nil and ess then
-                local patio = ess:FindFirstChild("Patio1")
-                local foundation = patio and patio:FindFirstChild("Foundation")
-                local collision = foundation and foundation:FindFirstChild("Collision")
-                if collision then
-                    if collision:IsA("BasePart") then
-                        App.State.baseSpawnCFrame = collision.CFrame + Vector3.new(0, 3, 0)
-                    else
-                        local okP, piv = pcall(function() return collision:GetPivot() end)
-                        if okP and piv then
-                            App.State.baseSpawnCFrame = piv + Vector3.new(0, 3, 0)
-                        end
-                    end
-                end
-            end
-
-            if sawLoadingState and hrp and preTeamPos and (hrp.Position - preTeamPos).Magnitude > 60 then
-                task.wait(0.25)
-                if hrp and hrp.Parent then
-                    local tycoonAfter = getMyTycoon()
-                    if tycoonAfter then
-                        local okPivot, pivot = pcall(function() return tycoonAfter:GetPivot() end)
-                        if okPivot and pivot and (hrp.Position - pivot.Position).Magnitude < 750 then
-                            setExactSpawn(hrp.CFrame)
-                            break
-                        end
-                    else
-                        setExactSpawn(hrp.CFrame)
-                        break
-                    end
-                end
-            end
-
-
-
-            if not App.State.baseSpawnCapturedExact and App.UI.sendBindNotification and not tryingNotifSent then
-                App.UI.sendBindNotification("trying to find your spawn...")
-                tryingNotifSent = true
-            end
         end
-        task.wait(0.5)
+        task.wait(0.4)
     end
 end)
 end
@@ -5898,33 +5841,16 @@ do
     if App.State.isWarTycoon then
         App.UI.Factories.createDualActionButtons("TP to Base", "TP to Capture", g, 
             function()
-                if App.State.LocalPlayer.Character and App.State.LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
-                    if not App.State.baseSpawnCFrame then
-                        local team = App.State.LocalPlayer.Team
-                        if team and string.lower(team.Name) ~= "loading" then
-                            local t = workspace:FindFirstChild("Tycoon")
-                            t = t and t:FindFirstChild("Tycoons")
-                            t = t and t:FindFirstChild(team.Name)
-                            local ess = t and t:FindFirstChild("Essentials")
-                            local patio = ess and ess:FindFirstChild("Patio1")
-                            local foundation = patio and patio:FindFirstChild("Foundation")
-                            local collision = foundation and foundation:FindFirstChild("Collision")
-                            if collision then
-                                if collision:IsA("BasePart") then
-                                    App.State.baseSpawnCFrame = collision.CFrame + Vector3.new(0, 3, 0)
-                                else
-                                    local okP, piv = pcall(function() return collision:GetPivot() end)
-                                    if okP and piv then
-                                        App.State.baseSpawnCFrame = piv + Vector3.new(0, 3, 0)
-                                    end
-                                end
-                            end
-                        end
-                    end
-                    if App.State.baseSpawnCFrame then
-                        App.State.LocalPlayer.Character.HumanoidRootPart.CFrame = App.State.baseSpawnCFrame
-                    else
-                        if App.UI.sendBindNotification then App.UI.sendBindNotification("Spawn not found yet (respawn once to capture)") end
+                local hrp = App.State.LocalPlayer.Character and App.State.LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                if not hrp then return end
+                if App.State.baseSpawnCapturedExact and App.State.baseSpawnCFrame then
+                    hrp.CFrame = App.State.baseSpawnCFrame
+                else
+                    local cashCF = App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame()
+                    if cashCF then
+                        hrp.CFrame = cashCF
+                    elseif App.UI.sendBindNotification then
+                        App.UI.sendBindNotification("Spawn not found yet (respawn once to capture)")
                     end
                 end
             end,
@@ -6962,8 +6888,14 @@ App.Features.stopFreecam = function()
         for part, was in pairs(saved.anchored) do
             if part.Parent then part.Anchored = was end
         end
-        if App.State.Camera then App.State.Camera.CameraType = saved.cameraType end
-        App.Services.UserInputService.MouseBehavior = saved.mouseBehavior
+        if App.State.Camera then
+            App.State.Camera.CameraType = (saved.cameraType == Enum.CameraType.Scriptable) and Enum.CameraType.Custom or saved.cameraType
+        end
+        if saved.mouseBehavior == Enum.MouseBehavior.LockCurrentPosition then
+            App.Services.UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+        else
+            App.Services.UserInputService.MouseBehavior = saved.mouseBehavior
+        end
         local okRF, errRF = pcall(function() App.State.LocalPlayer.ReplicationFocus = saved.replicationFocus end)
         if not okRF then warnOnce("replfocus", "[freecam] cannot restore ReplicationFocus: " .. tostring(errRF)) end
     elseif wasActive then
@@ -7357,6 +7289,35 @@ App.Features.isVehicleOccupied = function(model)
                     local p0, p1 = child.Part0, child.Part1
                     if (p0 and p0.Parent and p0.Parent:FindFirstChildOfClass("Humanoid")) or (p1 and p1.Parent and p1.Parent:FindFirstChildOfClass("Humanoid")) then
                         return true
+                    end
+                end
+            end
+        end
+    end
+    for attrName, attrVal in pairs(char:GetAttributes()) do
+        if attrVal == true then
+            local la = string.lower(tostring(attrName))
+            if string.find(la, "carry", 1, true) or string.find(la, "hold", 1, true)
+                or string.find(la, "crate", 1, true) or string.find(la, "barrel", 1, true)
+                or string.find(la, "oil", 1, true) or string.find(la, "box", 1, true) then
+                return true
+            end
+        end
+    end
+    for _, cp in ipairs(char:GetChildren()) do
+        if cp:IsA("BasePart") and cp.GetConnectedParts then
+            local okConn, parts = pcall(function() return cp:GetConnectedParts(true) end)
+            if okConn and type(parts) == "table" then
+                for _, p in ipairs(parts) do
+                    if p and not p:IsDescendantOf(char) then
+                        local full = string.lower(p:GetFullName())
+                        if string.find(full, "collectibles", 1, true)
+                            or string.find(full, "crate", 1, true)
+                            or string.find(full, "barrel", 1, true)
+                            or string.find(full, "oil", 1, true)
+                            or string.find(full, "medal", 1, true) then
+                            return true
+                        end
                     end
                 end
             end
@@ -8023,15 +7984,118 @@ end
 -- === MODULE: features/autofarm.lua ===
 do
 if App.State.isWarTycoon then
-local function isPlayerNearby(pos, maxDist, ignorePlayer)
+local function isPlayerNearby(pos, maxDist, ignorePlayer, checkLOS, targetModel)
+    local localChar = App.State.LocalPlayer and App.State.LocalPlayer.Character
+    local destPos = pos + Vector3.new(0, 3, 0)
     for _, p in ipairs(App.Services.Players:GetPlayers()) do
-        if p ~= ignorePlayer and p.Character and p.Character:FindFirstChild("HumanoidRootPart") and p.Character:FindFirstChild("Humanoid") and p.Character.Humanoid.Health > 0 then
-            if (p.Character.HumanoidRootPart.Position - pos).Magnitude <= maxDist then
+        if p ~= ignorePlayer and p ~= App.State.LocalPlayer and p.Character then
+            local otherHRP = p.Character:FindFirstChild("HumanoidRootPart")
+            local otherHum = p.Character:FindFirstChild("Humanoid")
+            if otherHRP and otherHum and otherHum.Health > 0 then
+                local dist = (otherHRP.Position - pos).Magnitude
+                if dist <= maxDist then
+                    return true
+                end
+                local seat = otherHum.SeatPart
+                local inVehicle = (seat ~= nil) or otherHum.Sit
+                local maxLosDist = inVehicle and 750 or 1200
+                if checkLOS and dist < maxLosDist then
+                    local eyePart = p.Character:FindFirstChild("Head") or otherHRP
+                    local eyePos = eyePart.Position
+                    local dir = destPos - eyePos
+                    local rp = RaycastParams.new()
+                    rp.FilterType = Enum.RaycastFilterType.Exclude
+                    local ignoreList = { p.Character }
+                    if seat then
+                        local vehModel = seat:FindFirstAncestorOfClass("Model")
+                        table.insert(ignoreList, vehModel or seat)
+                    end
+                    if localChar then table.insert(ignoreList, localChar) end
+                    if targetModel then table.insert(ignoreList, targetModel) end
+                    rp.FilterDescendantsInstances = ignoreList
+                    rp.IgnoreWater = true
+                    local hit = workspace:Raycast(eyePos, dir, rp)
+                    if not hit then
+                        return true
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
+local function triggerPromptBurst(prompt, settingKey, count, interval)
+    if not prompt or not prompt.Parent then return end
+    count = count or 5
+    interval = interval or 0.12
+    for i = 1, count do
+        if not App.State.isScriptActive then break end
+        if settingKey and not App.State.settings[settingKey] then break end
+        if not prompt.Parent or not prompt.Enabled then break end
+        if fireproximityprompt then
+            pcall(fireproximityprompt, prompt)
+        else
+            pcall(function() prompt:InputHoldBegin() end)
+            task.wait(0.05)
+            pcall(function() prompt:InputHoldEnd() end)
+        end
+        if i < count then
+            task.wait(interval)
+        end
+    end
+end
+
+local function isCarryingCollectible(char)
+    if not char then return false end
+    if char:FindFirstChild("CrateWeld")
+        or char:FindFirstChild("PartCrateWeld")
+        or char:FindFirstChild("OilWeld")
+        or char:FindFirstChild("BarrelWeld")
+        or char:FindFirstChild("OilBarrelWeld")
+        or char:FindFirstChild("CashPalletWeld")
+        or char:FindFirstChild("MedalBoxWeld") then
+        return true
+    end
+    for _, d in ipairs(char:GetDescendants()) do
+        if d:IsA("Weld") or d:IsA("WeldConstraint") or d:IsA("Motor6D") then
+            local ln = string.lower(d.Name)
+            if string.find(ln, "crate", 1, true)
+                or string.find(ln, "barrel", 1, true)
+                or string.find(ln, "oil", 1, true)
+                or string.find(ln, "pallet", 1, true)
+                or string.find(ln, "medal", 1, true) then
                 return true
             end
         end
     end
     return false
+end
+
+local function findCollectorPromptPart()
+    local team = App.State.LocalPlayer and App.State.LocalPlayer.Team
+    if not team or string.lower(team.Name) == "loading" then return nil, nil end
+    local t = workspace:FindFirstChild("Tycoon")
+    t = t and t:FindFirstChild("Tycoons")
+    t = t and t:FindFirstChild(team.Name)
+    local ess = t and t:FindFirstChild("Essentials")
+    if not ess then return nil, nil end
+
+    local oil = ess:FindFirstChild("Oil Collector")
+    local cash = ess:FindFirstChild("Cash Collector")
+    local part = (oil and oil:FindFirstChild("Persistant") and oil.Persistant:FindFirstChild("CratePromptPart"))
+        or (cash and cash:FindFirstChild("Persistant") and cash.Persistant:FindFirstChild("CratePromptPart"))
+        or ess:FindFirstChild("CratePromptPart", true)
+
+    local prompt = part and part:FindFirstChildWhichIsA("ProximityPrompt", true)
+    if not part or not prompt then
+        local anyPrompt = ess:FindFirstChildWhichIsA("ProximityPrompt", true)
+        if anyPrompt and anyPrompt.Parent and anyPrompt.Parent:IsA("BasePart") then
+            part = anyPrompt.Parent
+            prompt = anyPrompt
+        end
+    end
+    return part, prompt
 end
 
 local function isPartStationary(part)
@@ -8243,34 +8307,31 @@ spawnSupervised("autofarm#2", function()
             end
             
             if hrp and hum and hum.Health > 0 then
-                local carrying = char:FindFirstChild("CrateWeld") ~= nil
+                local carrying = isCarryingCollectible(char)
                 if carrying then
-                    local t = workspace:FindFirstChild("Tycoon")
-                    t = t and t:FindFirstChild("Tycoons")
-                    t = t and App.State.LocalPlayer.Team and t:FindFirstChild(App.State.LocalPlayer.Team.Name)
-                    local oil = t and t:FindFirstChild("Essentials") and t.Essentials:FindFirstChild("Oil Collector")
-                    local part = oil and oil:FindFirstChild("Persistant") and oil.Persistant:FindFirstChild("CratePromptPart")
-                    
-                    if part then
-                        local targetCFrame = part.CFrame + Vector3.new(0, 3, 0)
+                    local part, turnPrompt = findCollectorPromptPart()
+                    local targetCFrame = (part and (part.CFrame + Vector3.new(0, 3, 0))) or App.State.baseSpawnCFrame or (App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame())
+                    if targetCFrame then
                         local arrived = App.State.execState.tweenUnderground(hrp, targetCFrame, "autoCrates")
 
                         if arrived and App.State.isScriptActive and App.State.settings.autoCrates then
                             hrp.Velocity = Vector3.new(0,0,0)
                             
                             if firstCrateTurnIn then
-                                task.wait(0.2)
+                                task.wait(0.15)
                                 firstCrateTurnIn = false
                             else
                                 local waitTime = tick()
-                                while tick() - waitTime < 1.5 and App.State.settings.autoCrates and App.State.isScriptActive do task.wait(0.1) end
+                                while tick() - waitTime < 0.8 and App.State.settings.autoCrates and App.State.isScriptActive do task.wait(0.1) end
                             end
 
                             if App.State.settings.autoCrates then
-                                App.Services.VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
-                                local holdTime = tick()
-                                while tick() - holdTime < 3.2 and App.State.settings.autoCrates and App.State.isScriptActive do task.wait(0.1) end
-                                App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+                                if not turnPrompt and part then
+                                    turnPrompt = part:FindFirstChildWhichIsA("ProximityPrompt", true)
+                                end
+                                if turnPrompt then
+                                    triggerPromptBurst(turnPrompt, "autoCrates", 5, 0.12)
+                                end
                             end
                         end
                     end
@@ -8325,7 +8386,7 @@ spawnSupervised("autofarm#2", function()
                                 
                                 local part = item:FindFirstChild("MainPart") or item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart")
                                 if part then
-                                    if not isPlayerNearby(part.Position, 200, nil) then
+                                    if not isPlayerNearby(part.Position, 200, App.State.LocalPlayer, true, item) then
                                         local dist = (part.Position - hrp.Position).Magnitude
                                         if dist < bestDist then
                                             bestDist = dist
@@ -8339,39 +8400,28 @@ spawnSupervised("autofarm#2", function()
                     if targetCrate then
                         local part = targetCrate:FindFirstChild("MainPart") or targetCrate.PrimaryPart or targetCrate:FindFirstChildWhichIsA("BasePart")
                         if part and isPartStationary(part) and App.State.settings.autoCrates then
-                            hrp.CFrame = part.CFrame + Vector3.new(0, 3, 0)
-                            hrp.Velocity = Vector3.new(0,0,0)
-                            
-                            task.wait(0.1)
-                            if isPlayerNearby(part.Position, 200, App.State.LocalPlayer) then
-                                if App.UI.sendBindNotification then App.UI.sendBindNotification("Crate was skipped, other players was nearby") end
-                                if App.State.baseSpawnCFrame then
-                                    hrp.CFrame = App.State.baseSpawnCFrame
-                                else
-                                    hrp.CFrame = CFrame.new(-1000, 120, -140)
-                                end
+                            if isPlayerNearby(part.Position, 200, App.State.LocalPlayer, true, targetCrate) then
+                                if App.UI.sendBindNotification then App.UI.sendBindNotification("Crate was skipped, player nearby or in sight") end
+                            else
+                                hrp.CFrame = part.CFrame + Vector3.new(0, 3, 0)
                                 hrp.Velocity = Vector3.new(0,0,0)
-                            elseif App.State.settings.autoCrates then
-                                App.Services.VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
-                                local pickupStart = tick()
-                                local interrupted = false
-                                while (tick() - pickupStart) < 3.2 and App.State.isScriptActive and App.State.settings.autoCrates do
-                                    if isPlayerNearby(part.Position, 200, App.State.LocalPlayer) then
-                                        interrupted = true
-                                        if App.UI.sendBindNotification then App.UI.sendBindNotification("Crate was skipped, other players was nearby") end
-                                        App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
-                                        if App.State.baseSpawnCFrame then
-                                            hrp.CFrame = App.State.baseSpawnCFrame
-                                        else
-                                            hrp.CFrame = CFrame.new(-1000, 120, -140)
-                                        end
-                                        hrp.Velocity = Vector3.new(0,0,0)
-                                        break
-                                    end
-                                    task.wait(0.1)
+                                task.wait(0.08)
+
+                                local cPrompt = targetCrate:FindFirstChildWhichIsA("ProximityPrompt", true)
+                                if cPrompt and App.State.settings.autoCrates then
+                                    triggerPromptBurst(cPrompt, "autoCrates", 5, 0.12)
                                 end
-                                if not interrupted then
-                                    App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+                                local waitWeld = tick()
+                                while not isCarryingCollectible(char) and (tick() - waitWeld) < 0.5 and App.State.isScriptActive and App.State.settings.autoCrates do
+                                    task.wait(0.05)
+                                end
+                                local pickedUp = isCarryingCollectible(char) or (not targetCrate.Parent) or (cPrompt and (not cPrompt.Parent or not cPrompt.Enabled))
+                                if pickedUp and App.State.settings.autoCrates then
+                                    local turnPart = select(1, findCollectorPromptPart())
+                                    local destCF = (turnPart and (turnPart.CFrame + Vector3.new(0, 3, 0))) or App.State.baseSpawnCFrame or (App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame())
+                                    if destCF then
+                                        App.State.execState.tweenUnderground(hrp, destCF, "autoCrates")
+                                    end
                                 end
                             end
                         end
@@ -8427,34 +8477,31 @@ spawnSupervised("autofarm#3", function()
             end
             
             if hrp and hum and hum.Health > 0 then
-                local carrying = char:FindFirstChild("OilWeld") ~= nil or char:FindFirstChild("BarrelWeld") ~= nil or char:FindFirstChild("CrateWeld") ~= nil or char:FindFirstChild("OilBarrelWeld") ~= nil
+                local carrying = isCarryingCollectible(char)
                 if carrying then
-                    local t = workspace:FindFirstChild("Tycoon")
-                    t = t and t:FindFirstChild("Tycoons")
-                    t = t and App.State.LocalPlayer.Team and t:FindFirstChild(App.State.LocalPlayer.Team.Name)
-                    local oil = t and t:FindFirstChild("Essentials") and t.Essentials:FindFirstChild("Oil Collector")
-                    local part = oil and oil:FindFirstChild("Persistant") and oil.Persistant:FindFirstChild("CratePromptPart")
-                    
-                    if part then
-                        local targetCFrame = part.CFrame + Vector3.new(0, 3, 0)
+                    local part, turnPrompt = findCollectorPromptPart()
+                    local targetCFrame = (part and (part.CFrame + Vector3.new(0, 3, 0))) or App.State.baseSpawnCFrame or (App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame())
+                    if targetCFrame then
                         local arrived = App.State.execState.tweenUnderground(hrp, targetCFrame, "autoOil")
 
                         if arrived and App.State.isScriptActive and App.State.settings.autoOil then
                             hrp.Velocity = Vector3.new(0,0,0)
                             
                             if firstOilTurnIn then
-                                task.wait(0.2)
+                                task.wait(0.15)
                                 firstOilTurnIn = false
                             else
                                 local waitTime = tick()
-                                while tick() - waitTime < 1.5 and App.State.settings.autoOil and App.State.isScriptActive do task.wait(0.1) end
+                                while tick() - waitTime < 0.8 and App.State.settings.autoOil and App.State.isScriptActive do task.wait(0.1) end
                             end
 
                             if App.State.settings.autoOil then
-                                App.Services.VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
-                                local holdTime = tick()
-                                while tick() - holdTime < 3.2 and App.State.settings.autoOil and App.State.isScriptActive do task.wait(0.1) end
-                                App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+                                if not turnPrompt and part then
+                                    turnPrompt = part:FindFirstChildWhichIsA("ProximityPrompt", true)
+                                end
+                                if turnPrompt then
+                                    triggerPromptBurst(turnPrompt, "autoOil", 5, 0.12)
+                                end
                             end
                         end
                     end
@@ -8474,7 +8521,7 @@ spawnSupervised("autofarm#3", function()
                                 end
                                 local part = item:FindFirstChild("MainPart") or item:FindFirstChild("mainpart")
                                 if part then
-                                    if not isPlayerNearby(part.Position, 200, nil) then
+                                    if not isPlayerNearby(part.Position, 200, App.State.LocalPlayer, true, item) then
                                         local dist = (part.Position - hrp.Position).Magnitude
                                         if dist < bestDist then
                                             bestDist = dist
@@ -8488,39 +8535,28 @@ spawnSupervised("autofarm#3", function()
                     if targetOil then
                         local part = targetOil:FindFirstChild("MainPart") or targetOil:FindFirstChild("mainpart")
                         if part and isPartStationary(part) and App.State.settings.autoOil then
-                            hrp.CFrame = part.CFrame + Vector3.new(0, 6, 0)
-                            hrp.Velocity = Vector3.new(0,0,0)
-                            
-                            task.wait(0.1)
-                            if isPlayerNearby(part.Position, 200, App.State.LocalPlayer) then
-                                App.UI.sendBindNotification("Someone is nearby crate!", false)
-                                if App.State.baseSpawnCFrame then
-                                    hrp.CFrame = App.State.baseSpawnCFrame
-                                else
-                                    hrp.CFrame = CFrame.new(-1000, 120, -140)
-                                end
+                            if isPlayerNearby(part.Position, 200, App.State.LocalPlayer, true, targetOil) then
+                                App.UI.sendBindNotification("Oil was skipped, player nearby or in sight")
+                            else
+                                hrp.CFrame = part.CFrame + Vector3.new(0, 6, 0)
                                 hrp.Velocity = Vector3.new(0,0,0)
-                            elseif App.State.settings.autoOil then
-                                App.Services.VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
-                                local pickupStart = tick()
-                                local interrupted = false
-                                while (tick() - pickupStart) < 3.2 and App.State.isScriptActive and App.State.settings.autoOil do
-                                    if isPlayerNearby(part.Position, 200, App.State.LocalPlayer) then
-                                        interrupted = true
-                                        if App.UI.sendBindNotification then App.UI.sendBindNotification("Oil was skipped, other players was nearby") end
-                                        App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
-                                        if App.State.baseSpawnCFrame then
-                                            hrp.CFrame = App.State.baseSpawnCFrame
-                                        else
-                                            hrp.CFrame = CFrame.new(-1000, 120, -140)
-                                        end
-                                        hrp.Velocity = Vector3.new(0,0,0)
-                                        break
-                                    end
-                                    task.wait(0.1)
+                                task.wait(0.08)
+
+                                local oPrompt = targetOil:FindFirstChildWhichIsA("ProximityPrompt", true)
+                                if oPrompt and App.State.settings.autoOil then
+                                    triggerPromptBurst(oPrompt, "autoOil", 5, 0.12)
                                 end
-                                if not interrupted then
-                                    App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+                                local waitWeld = tick()
+                                while not isCarryingCollectible(char) and (tick() - waitWeld) < 0.5 and App.State.isScriptActive and App.State.settings.autoOil do
+                                    task.wait(0.05)
+                                end
+                                local pickedUp = isCarryingCollectible(char) or (not targetOil.Parent) or (oPrompt and (not oPrompt.Parent or not oPrompt.Enabled))
+                                if pickedUp and App.State.settings.autoOil then
+                                    local turnPart = select(1, findCollectorPromptPart())
+                                    local destCF = (turnPart and (turnPart.CFrame + Vector3.new(0, 3, 0))) or App.State.baseSpawnCFrame or (App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame())
+                                    if destCF then
+                                        App.State.execState.tweenUnderground(hrp, destCF, "autoOil")
+                                    end
                                 end
                             end
                         end
@@ -8603,34 +8639,26 @@ end)
                         wasAutoAirdrop = true
                     end
 
-                    local carrying = char:FindFirstChild("CashPalletWeld") ~= nil or char:FindFirstChild("MedalBoxWeld") ~= nil or char:FindFirstChild("CrateWeld") ~= nil or char:FindFirstChild("OilWeld") ~= nil or char:FindFirstChild("BarrelWeld") ~= nil or char:FindFirstChild("OilBarrelWeld") ~= nil
+                    local carrying = isCarryingCollectible(char)
                     
                     if carrying then
                         hasMovedForAirdrop = true
-                        local t = workspace:FindFirstChild("Tycoon")
-                        t = t and t:FindFirstChild("Tycoons")
-                        t = t and App.State.LocalPlayer.Team and t:FindFirstChild(App.State.LocalPlayer.Team.Name)
-                        local ess = t and t:FindFirstChild("Essentials")
-                        local collector = (ess and ess:FindFirstChild("Cash Collector")) or (ess and ess:FindFirstChild("Oil Collector"))
-                        local part = collector and collector:FindFirstChild("Persistant") and collector.Persistant:FindFirstChild("CratePromptPart")
-                        
-                        if not part then part = (App.State.findTycoonSpawnPart and App.State.findTycoonSpawnPart(t, App.State.LocalPlayer.Team, false)) or (ess and ess:FindFirstChild("Spawn Visualizer")) end
+                        local part, turnPrompt = findCollectorPromptPart()
+                        local targetCFrame = (part and (part.CFrame + Vector3.new(0, 3, 0))) or App.State.baseSpawnCFrame or (App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame())
 
-                        if part then
-                            local targetCFrame = part.CFrame + Vector3.new(0, 3, 0)
+                        if targetCFrame then
                             local arrived = App.State.execState.tweenUnderground(hrp, targetCFrame, "autoAirdrop")
 
                             if arrived and App.State.isScriptActive and App.State.settings.autoAirdrop then
                                 hrp.Velocity = Vector3.zero
-                                task.wait(0.2)
+                                task.wait(0.15)
                                 
                                 if App.State.settings.autoAirdrop then
-                                    local prompt = part:FindFirstChildWhichIsA("ProximityPrompt")
-                                    if prompt then
-                                        App.Services.VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
-                                        local holdTime = tick()
-                                        while tick() - holdTime < 3.2 and App.State.settings.autoAirdrop and App.State.isScriptActive do task.wait(0.1) end
-                                        App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+                                    if not turnPrompt and part then
+                                        turnPrompt = part:FindFirstChildWhichIsA("ProximityPrompt", true)
+                                    end
+                                    if turnPrompt then
+                                        triggerPromptBurst(turnPrompt, "autoAirdrop", 5, 0.12)
                                     end
                                     task.wait(0.2)
                                     returnToOriginalPos(hrp)
@@ -8659,7 +8687,7 @@ end)
                                     local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
                                     local mPart = obj:IsA("BasePart") and obj or (obj:FindFirstChild("MainPart") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true))
                                     if mPart and prompt and prompt.Enabled then
-                                        if isPlayerNearby(mPart.Position, 300, App.State.LocalPlayer) then
+                                        if isPlayerNearby(mPart.Position, 200, App.State.LocalPlayer, true, obj) then
                                             skippedNearbyAirdrop = true
                                         else
                                             local dist = (mPart.Position - hrp.Position).Magnitude
@@ -8702,13 +8730,10 @@ end)
                                 if App.State.settings.autoAirdrop and prompt.Enabled then
                                     local lowerName = string.lower(targetObj.Name)
                                     hrp.Anchored = true
-                                    App.Services.VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
-                                    local holdTime = tick()
-                                    while tick() - holdTime < 3.2 and App.State.settings.autoAirdrop and App.State.isScriptActive do task.wait(0.1) end
-                                    App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+                                    triggerPromptBurst(prompt, "autoAirdrop", 5, 0.12)
                                     hrp.Anchored = false
 
-                                    local nowCarrying = char:FindFirstChild("CashPalletWeld") ~= nil or char:FindFirstChild("MedalBoxWeld") ~= nil or char:FindFirstChild("CrateWeld") ~= nil or char:FindFirstChild("OilWeld") ~= nil or char:FindFirstChild("BarrelWeld") ~= nil or char:FindFirstChild("OilBarrelWeld") ~= nil
+                                    local nowCarrying = isCarryingCollectible(char)
                                     if not string.find(lowerName, "oilbarrel", 1, true) and not nowCarrying then
                                         returnToOriginalPos(hrp)
                                     end
