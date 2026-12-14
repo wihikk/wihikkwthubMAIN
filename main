@@ -1,4 +1,4 @@
--- v1.9.7
+-- v1.9.8 CUSTOM CROSSHAIR IS BACK! :)
 local App = {
     Services = {},
     State = {
@@ -850,8 +850,8 @@ App.State.execState.tweenUnderground = function(hrp, targetCFrame, settingKey)
     end
     return result
 end
-App.State.execState.placeSideWindow = function(win, yOff, h)
-    if not win then return end
+App.State.execState.sideWindowStack = {}
+App.State.execState.getSideWindowPos = function(yOff, h)
     if App.State.execState.isMobile then
         local ap = App.UI.Frame.AbsolutePosition
         local as = App.UI.Frame.AbsoluteSize
@@ -863,9 +863,101 @@ App.State.execState.placeSideWindow = function(win, yOff, h)
             x = math.max(6, ap.X + as.X - w)
         end
         local y = math.clamp(ap.Y + (yOff or 0) * s, 10, math.max(10, vp.Y - ((h or 373) * s) - 10))
-        win.Position = UDim2.new(0, x, 0, y)
+        return UDim2.new(0, x, 0, y)
     else
-        win.Position = UDim2.new(0, App.UI.Frame.Position.X.Offset + App.UI.Frame.Size.X.Offset + 15, 0, App.UI.Frame.Position.Y.Offset + (yOff or 0))
+        return UDim2.new(0, App.UI.Frame.Position.X.Offset + App.UI.Frame.Size.X.Offset + 15, 0, App.UI.Frame.Position.Y.Offset + (yOff or 0))
+    end
+end
+App.State.execState.getSideWindowSlot = function(win)
+    local stack = App.State.execState.sideWindowStack
+    for i, entry in ipairs(stack) do
+        if entry.win == win then
+            if i == 1 then return 0, 373 end
+            return 383, 190
+        end
+    end
+    return 0, 373
+end
+App.State.execState.placeSideWindow = function(win, yOff, h)
+    if not win then return end
+    if yOff == nil or h == nil then
+        local sy, sh = App.State.execState.getSideWindowSlot(win)
+        yOff = yOff or sy
+        h = h or sh
+    end
+    win.Position = App.State.execState.getSideWindowPos(yOff, h)
+end
+App.State.execState.openSideWindow = function(key, win, closeFn)
+    local stack = App.State.execState.sideWindowStack
+    for i = #stack, 1, -1 do
+        if stack[i].key == key then
+            table.remove(stack, i)
+        end
+    end
+    while #stack >= 2 do
+        local evicted = table.remove(stack)
+        if evicted and evicted.closeFn then
+            pcall(evicted.closeFn)
+        end
+    end
+    if #stack == 1 then
+        local prevTop = stack[1]
+        if prevTop and prevTop.win and prevTop.win.Visible then
+            local twShift = App.Services.TweenService:Create(
+                prevTop.win,
+                TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+                {
+                    Position = App.State.execState.getSideWindowPos(383, 190),
+                    Size = UDim2.new(0, 346, 0, 190)
+                }
+            )
+            table.insert(App.State.activeTweens, twShift)
+            twShift:Play()
+        end
+    end
+    table.insert(stack, 1, { key = key, win = win, closeFn = closeFn })
+    if not win.Visible then
+        win.Visible = true
+        win.Size = UDim2.new(0, 0, 0, 373)
+    end
+    win.Position = App.State.execState.getSideWindowPos(0, 373)
+    local tw = App.Services.TweenService:Create(win, TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Size = UDim2.new(0, 346, 0, 373)})
+    table.insert(App.State.activeTweens, tw)
+    tw:Play()
+end
+App.State.execState.closeSideWindow = function(key, win, isOpenFn)
+    local stack = App.State.execState.sideWindowStack
+    local curH = (win and win.Size.Y.Offset > 0) and win.Size.Y.Offset or 373
+    for i = #stack, 1, -1 do
+        if stack[i].key == key then
+            curH = (i == 1) and 373 or 190
+            table.remove(stack, i)
+        end
+    end
+    if win then
+        local tw = App.Services.TweenService:Create(win, TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {Size = UDim2.new(0, 0, 0, curH)})
+        table.insert(App.State.activeTweens, tw)
+        tw:Play()
+        tw.Completed:Connect(function(state)
+            if state == Enum.PlaybackState.Completed and (not isOpenFn or not isOpenFn()) then
+                win.Visible = false
+            end
+        end)
+    end
+    if #stack == 1 then
+        local topEntry = stack[1]
+        if topEntry and topEntry.win and topEntry.win.Visible then
+            local twPromote = App.Services.TweenService:Create(
+                topEntry.win,
+                TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+                {
+                    Position = App.State.execState.getSideWindowPos(0, 373),
+                    Size = UDim2.new(0, 346, 0, 373)
+                }
+            )
+            table.insert(App.State.activeTweens, twPromote)
+            twPromote:Play()
+        end
     end
 end
 do
@@ -902,7 +994,7 @@ App.State.settings = {
     vehicleEsp = false, submarineEsp = App.State.isWarTycoon, uavEsp = App.State.isWarTycoon,
     ugvEsp = App.State.isWarTycoon, droneEsp = App.State.isWarTycoon, showTeamVehicles = false,
     teamCheck = true, noclip = false, fly = false, flySpeed = 250,
-    infiniteJump = false, customWalkspeed = false, walkspeedValue = 100, freeCam = false, freeCamSpeed = 100, customFovToggle = false, customFovValue = 70,
+    infiniteJump = false, customWalkspeed = false, walkspeedValue = 100, freeCam = false, freeCamSpeed = 100, customFovToggle = false, customFovValue = 70, disableGunZoom = false, disableVehicleZoom = false, hideScriptInterface = false,
     autoAirdrop = false, airdropTypes = { medal = true, research = true, money = true, oil = true }, autoCrates = false, autoOil = false, autoBuild = false,
     noExplosions = false, antiAfk = false,
     binds = { aimbot = nil, fly = nil, noclip = nil, clickTp = nil, customTp = nil, freeCam = nil, collectCash = nil },
@@ -910,8 +1002,55 @@ App.State.settings = {
     crateWhitelist = {},
     hitSound = "none",
     hitSoundVolume = 3,
+    ca_enabled = false, ca_type = "Dot", ca_colorR = 255, ca_colorG = 255, ca_colorB = 255, ca_size = 10,
     accentR = 140, accentG = 120, accentB = 255
 }
+
+-- Equipped weapon registry. Utility/tools listed below are deliberately excluded.
+App.State.weaponTools = {}
+App.State.weaponToolExclusions = {
+    ["c4 explosive"] = true,
+    ["riot shield"] = true,
+    ["medkit"] = true,
+    ["suitcase drone"] = true,
+    ["rc car"] = true,
+    ["claymore"] = true,
+    ["flashbang"] = true,
+    ["land mine"] = true,
+}
+App.Features.isWeaponTool = function(tool)
+    if not tool or not tool:IsA("Tool") then return false end
+    local lowerName = string.lower(tool.Name)
+    if App.State.weaponToolExclusions[lowerName] then return false end
+    if string.find(lowerName, "grenade", 1, true) then return false end
+    return true
+end
+App.Features.refreshWeaponTools = function()
+    local list = {}
+    local player = App.State.LocalPlayer
+    local character = player and player.Character
+    local backpack = player and player:FindFirstChildOfClass("Backpack")
+    local function collectTools(container)
+        if not container then return end
+        for _, child in ipairs(container:GetChildren()) do
+            if child:IsA("Tool") and App.Features.isWeaponTool(child) then
+                table.insert(list, child)
+            end
+        end
+    end
+    collectTools(character)
+    collectTools(backpack)
+    App.State.weaponTools = list
+    return list
+end
+App.Features.isWeaponEquipped = function()
+    local character = App.State.LocalPlayer and App.State.LocalPlayer.Character
+    if not character then return false end
+    for _, child in ipairs(character:GetChildren()) do
+        if child:IsA("Tool") and App.Features.isWeaponTool(child) then return true end
+    end
+    return false
+end
 
     App.State.uiUpdaters = {}
     App.State.scriptConnections = App.State.scriptConnections or {}
@@ -1006,20 +1145,53 @@ table.insert(App.State.scriptConnections, App.Services.UserInputService.InputBeg
 end))
 table.insert(App.State.scriptConnections, App.Services.UserInputService.InputEnded:Connect(function(i) App.State.freecamKeys[i.KeyCode] = false end))
 
-App.State.getBaseCashPointCFrame = function()
+App.State.getCashGiverPart = function()
     local team = App.State.LocalPlayer and App.State.LocalPlayer.Team
     if not team or string.lower(team.Name) == "loading" then return nil end
     local tMain = workspace:FindFirstChild("Tycoon") or workspace:FindFirstChild("tycoon")
     local tycoonsFolder = tMain and (tMain:FindFirstChild("Tycoons") or tMain:FindFirstChild("tycoons"))
     local teamTycoon = tycoonsFolder and tycoonsFolder:FindFirstChild(team.Name)
-    local ess = teamTycoon and teamTycoon:FindFirstChild("Essentials")
-    local giver = ess and ess:FindFirstChild("CashGiverMain1")
+    if not teamTycoon then return nil end
+    local ess = teamTycoon:FindFirstChild("Essentials") or teamTycoon:FindFirstChild("essentials")
+    local searchRoots = {}
+    if ess then table.insert(searchRoots, ess) end
+    table.insert(searchRoots, teamTycoon)
+    local giver = nil
+    local candidateNames = { "CashGiverMain1", "CashGiverMain", "CashGiver", "CashCollector", "Cash Collector" }
+    for _, root in ipairs(searchRoots) do
+        for _, cname in ipairs(candidateNames) do
+            giver = root:FindFirstChild(cname, true)
+            if giver then break end
+        end
+        if giver then break end
+    end
+    if not giver then
+        for _, root in ipairs(searchRoots) do
+            for _, d in ipairs(root:GetDescendants()) do
+                local ln = string.lower(d.Name)
+                if string.find(ln, "cashgiver", 1, true) or string.find(ln, "cashcollector", 1, true) or string.find(ln, "cash collector", 1, true) then
+                    giver = d
+                    break
+                end
+            end
+            if giver then break end
+        end
+    end
     if not giver then return nil end
     local cube = giver:FindFirstChild("Cube.092", true)
-    if cube and cube:IsA("BasePart") then return cube.CFrame + Vector3.new(0, 3, 0) end
-    if giver:IsA("BasePart") then return giver.CFrame + Vector3.new(0, 3, 0) end
-    if giver:IsA("Model") and giver.PrimaryPart then return giver.PrimaryPart.CFrame + Vector3.new(0, 3, 0) end
-    local part = giver:FindFirstChildWhichIsA("BasePart", true)
+    if cube and cube:IsA("BasePart") then return cube end
+    for _, d in ipairs(giver:GetDescendants()) do
+        if d:IsA("TouchTransmitter") and d.Parent and d.Parent:IsA("BasePart") then
+            return d.Parent
+        end
+    end
+    if giver:IsA("BasePart") then return giver end
+    if giver:IsA("Model") and giver.PrimaryPart then return giver.PrimaryPart end
+    return giver:FindFirstChildWhichIsA("BasePart", true)
+end
+
+App.State.getBaseCashPointCFrame = function()
+    local part = App.State.getCashGiverPart and App.State.getCashGiverPart()
     return part and (part.CFrame + Vector3.new(0, 3, 0)) or nil
 end
 
@@ -1810,12 +1982,10 @@ App.UI.addGlowAndBlink = function(btn, corner, autoBindClick, bgFunc, txtFunc)
     pickStroke.Transparency = 1
 
     btn.MouseEnter:Connect(function()
-        local isOff = (not bgFunc) or (bgFunc() == App.UI.Theme.OffColor)
-        if isOff then App.Services.TweenService:Create(pickStroke, TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Transparency = 0.3}):Play() end
+        App.Services.TweenService:Create(pickStroke, TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Transparency = 0.3}):Play()
     end)
     btn.MouseLeave:Connect(function()
-        local isOff = (not bgFunc) or (bgFunc() == App.UI.Theme.OffColor)
-        if isOff then App.Services.TweenService:Create(pickStroke, TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Transparency = 1}):Play() end
+        App.Services.TweenService:Create(pickStroke, TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Transparency = 1}):Play()
     end)
     
     local blinkId = 0
@@ -1831,6 +2001,9 @@ App.UI.addGlowAndBlink = function(btn, corner, autoBindClick, bgFunc, txtFunc)
             App.Services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {BackgroundColor3 = bg, TextColor3 = txt}):Play()
             if s then
                 App.Services.TweenService:Create(s, TweenInfo.new(0.15, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Transparency = isOff and 0.2 or 0}):Play()
+            end
+            if isOff then
+                App.Services.TweenService:Create(pickStroke, TweenInfo.new(0.15, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Transparency = 1}):Play()
             end
         end)
     end
@@ -2020,6 +2193,7 @@ do
 do
 local isMobile = App.State.execState.isMobile
 local StatsContainer = Instance.new("Frame", App.UI.StatsGui)
+App.UI.StatsContainer = StatsContainer
 StatsContainer.BackgroundTransparency = 0.15
 StatsContainer.BackgroundColor3 = App.UI.Theme.PanelBG
 StatsContainer.Position = UDim2.new(0, -150, 0, 46)
@@ -2032,6 +2206,7 @@ if isMobile then
 end
 
 local targetStatsPos = isMobile and UDim2.new(0, 10, 0, 50) or UDim2.new(0, 16, 0, 46)
+App.UI.StatsVisiblePosition = targetStatsPos
 App.Services.TweenService:Create(StatsContainer, TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Position = targetStatsPos}):Play()
 
 local StatsStroke = Instance.new("UIStroke", StatsContainer)
@@ -2101,11 +2276,12 @@ PingValue.Text = "0"
 PingValue.TextXAlignment = Enum.TextXAlignment.Left
 
 local PlyStatsContainer = Instance.new("Frame", App.UI.StatsGui)
+App.UI.PlyStatsContainer = PlyStatsContainer
 PlyStatsContainer.BackgroundTransparency = 0.15
 PlyStatsContainer.BackgroundColor3 = App.UI.Theme.PanelBG
 PlyStatsContainer.AnchorPoint = Vector2.new(1, 0)
 PlyStatsContainer.Position = UDim2.new(1, 150, 0, 46)
-PlyStatsContainer.Size = UDim2.new(0, 75, 0, 24)
+PlyStatsContainer.Size = UDim2.new(0, 90, 0, 24)
 PlyStatsContainer.ClipsDescendants = true
 Instance.new("UICorner", PlyStatsContainer).CornerRadius = UDim.new(0, 6)
 if isMobile then
@@ -2113,7 +2289,8 @@ if isMobile then
     plyStatsScale.Scale = math.clamp(App.State.execState.mobileScale * 1.15, 0.6, 0.9)
 end
 
-local targetPlyStatsPos = isMobile and UDim2.new(1, -10, 0, 50) or UDim2.new(1, -16, 0, 46)
+local targetPlyStatsPos = isMobile and UDim2.new(1, -10, 0, 28) or UDim2.new(1, -16, 0, 5)
+App.UI.PlyStatsVisiblePosition = targetPlyStatsPos
 App.Services.TweenService:Create(PlyStatsContainer, TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Position = targetPlyStatsPos}):Play()
 
 local PlyStatsStroke = Instance.new("UIStroke", PlyStatsContainer)
@@ -2138,7 +2315,7 @@ PlyLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 
 local PlyTitle = Instance.new("TextLabel", PlyContainer)
 PlyTitle.BackgroundTransparency = 1
-PlyTitle.Size = UDim2.new(0, 48, 1, 0)
+PlyTitle.Size = UDim2.new(0, 54, 1, 0)
 PlyTitle.Font = Enum.Font.GothamBold
 PlyTitle.TextSize = 12
 PlyTitle.TextColor3 = App.UI.Theme.TextMain
@@ -2257,6 +2434,9 @@ App.UI.Factories.createTabButton = function(name, pageObject, isDefault)
     local function switchFunc()
         if App.UI.activePage == pageObject then return end
         App.State.isMiscPageOpen = (name == "Misc")
+        if name == "Misc" and App.State.shared.refreshConfigs then
+            App.State.shared.refreshConfigs(false)
+        end
         local oldIdx, newIdx = 1, 1
         for i, tab in ipairs(App.UI.tabs) do
             if tab.page == App.UI.activePage then oldIdx = i end
@@ -2273,14 +2453,15 @@ App.UI.Factories.createTabButton = function(name, pageObject, isDefault)
             if tab.btn == Btn then break end
             if tab.btn.Visible then visIdx = visIdx + 1 end
         end
-        App.Services.TweenService:Create(App.UI.ActiveIndicator, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), {
+        App.Services.TweenService:Create(App.UI.ActiveIndicator, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
             Position = UDim2.new(0, visIdx * (65 + 12), 0, 0)
         }):Play()
         
         local oldPage = App.UI.activePage
         App.UI.activePage = pageObject
+        local tabSlideInfo = TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
         if oldPage then
-            local twOld = App.Services.TweenService:Create(oldPage, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), {Position = UDim2.new(-dir, 0, 0, 85)})
+            local twOld = App.Services.TweenService:Create(oldPage, tabSlideInfo, {Position = UDim2.new(-dir, 0, 0, 85)})
             twOld:Play()
             twOld.Completed:Connect(function(state)
                 if state == Enum.PlaybackState.Completed and App.UI.activePage ~= oldPage then oldPage.Visible = false end
@@ -2290,7 +2471,7 @@ App.UI.Factories.createTabButton = function(name, pageObject, isDefault)
             pageObject.Position = UDim2.new(dir, 0, 0, 85)
             pageObject.Visible = true
         end
-        App.Services.TweenService:Create(pageObject, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), {Position = UDim2.new(0, 0, 0, 85)}):Play()
+        App.Services.TweenService:Create(pageObject, tabSlideInfo, {Position = UDim2.new(0, 0, 0, 85)}):Play()
     end
 
     Btn.MouseButton1Click:Connect(switchFunc)
@@ -2714,24 +2895,59 @@ App.UI.Factories.createKeybind = function(name, parent, bindKey)
     
     local UnbindBtn = Instance.new("TextButton", Container)
     UnbindBtn.Size = UDim2.new(0, 22, 0, 22)
-    UnbindBtn.AnchorPoint = Vector2.new(1, 0.5)
-    UnbindBtn.Position = UDim2.new(1, -12, 0.5, 0)
+    UnbindBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+    UnbindBtn.Position = UDim2.new(1, -23, 0.5, 0)
     UnbindBtn.Text = "X"
     UnbindBtn.TextColor3 = Color3.fromRGB(255, 80, 80)
     UnbindBtn.Font = Enum.Font.GothamBold
     UnbindBtn.TextSize = 12
     UnbindBtn.AutoButtonColor = false
     UnbindBtn.BackgroundColor3 = App.UI.Theme.OffColor
+    UnbindBtn.ZIndex = 2
     Instance.new("UICorner", UnbindBtn).CornerRadius = UDim.new(0, 4)
     local UnbindStroke = Instance.new("UIStroke", UnbindBtn)
     UnbindStroke.Color = App.UI.Theme.Border
     UnbindStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    local UnbindScale = Instance.new("UIScale", UnbindBtn)
+    UnbindScale.Scale = 1
+
+    local unbindPick = Instance.new("Frame", UnbindBtn)
+    unbindPick.Size = UDim2.new(1, 6, 1, 6)
+    unbindPick.Position = UDim2.new(0, -3, 0, -3)
+    unbindPick.BackgroundTransparency = 1
+    unbindPick.ZIndex = 1
+    Instance.new("UICorner", unbindPick).CornerRadius = UDim.new(0, 6)
+    local unbindPickStroke = Instance.new("UIStroke", unbindPick)
+    unbindPickStroke.Color = Color3.fromRGB(255, 80, 80)
+    unbindPickStroke.Thickness = 2
+    unbindPickStroke.Transparency = 1
+    unbindPickStroke:SetAttribute("IgnoreAccentSwap", true)
+
+    local unbindHovered = false
+    UnbindBtn.MouseEnter:Connect(function()
+        unbindHovered = true
+        App.Services.TweenService:Create(unbindPickStroke, TweenInfo.new(0.18, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Transparency = 0.25}):Play()
+        App.Services.TweenService:Create(UnbindBtn, TweenInfo.new(0.18, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+            BackgroundColor3 = Color3.fromRGB(58, 28, 32),
+            TextColor3 = Color3.fromRGB(255, 120, 120)
+        }):Play()
+        App.Services.TweenService:Create(UnbindStroke, TweenInfo.new(0.18, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Color = Color3.fromRGB(255, 80, 80)}):Play()
+    end)
+    UnbindBtn.MouseLeave:Connect(function()
+        unbindHovered = false
+        App.Services.TweenService:Create(unbindPickStroke, TweenInfo.new(0.18, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Transparency = 1}):Play()
+        App.Services.TweenService:Create(UnbindBtn, TweenInfo.new(0.18, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+            BackgroundColor3 = App.UI.Theme.OffColor,
+            TextColor3 = Color3.fromRGB(255, 80, 80)
+        }):Play()
+        App.Services.TweenService:Create(UnbindStroke, TweenInfo.new(0.18, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Color = App.UI.Theme.Border}):Play()
+    end)
 
     local BtnBG = Instance.new("TextButton", Container)
     BtnBG.Size = UDim2.new(0, 60, 0, 22)
     BtnBG.AnchorPoint = Vector2.new(1, 0.5)
     BtnBG.Position = UDim2.new(1, -38, 0.5, 0)
-    BtnBG.Text = App.State.settings.binds[bindKey] and App.State.settings.binds[bindKey].Name or "None"
+    BtnBG.Text = (App.State.settings.binds[bindKey] and App.State.settings.binds[bindKey] ~= Enum.KeyCode.Unknown) and App.State.settings.binds[bindKey].Name or "None"
     BtnBG.TextColor3 = App.UI.Theme.TextSub
     BtnBG.Font = Enum.Font.GothamBold
     BtnBG.TextSize = 11
@@ -2761,14 +2977,49 @@ App.UI.Factories.createKeybind = function(name, parent, bindKey)
         App.Services.TweenService:Create(pickStroke, TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Transparency = 1}):Play()
     end)
 
+    local function updateVisual()
+        local b = App.State.settings.binds[bindKey]
+        if typeof(b) ~= "EnumItem" or b.EnumType ~= Enum.KeyCode or b == Enum.KeyCode.Unknown then
+            App.State.settings.binds[bindKey] = nil
+            BtnBG.Text = "None"
+        else
+            BtnBG.Text = b.Name
+        end
+    end
+    App.State.uiUpdaters["bind_"..bindKey] = updateVisual
+
     UnbindBtn.MouseButton1Click:Connect(function()
+        if App.State.activeBindBtn and App.State.activeBindBtn.key == bindKey then
+            App.State.activeBindBtn = nil
+        end
         App.State.settings.binds[bindKey] = nil
-        BtnBG.Text = "None"
+        updateVisual()
+
+        local twPress = App.Services.TweenService:Create(UnbindScale, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Scale = 0.84})
+        twPress:Play()
+        App.Services.TweenService:Create(UnbindBtn, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            BackgroundColor3 = Color3.fromRGB(255, 80, 80),
+            TextColor3 = Color3.fromRGB(255, 255, 255)
+        }):Play()
+        twPress.Completed:Connect(function()
+            App.Services.TweenService:Create(UnbindScale, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = 1}):Play()
+            App.Services.TweenService:Create(UnbindBtn, TweenInfo.new(0.18, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+                BackgroundColor3 = unbindHovered and Color3.fromRGB(58, 28, 32) or App.UI.Theme.OffColor,
+                TextColor3 = unbindHovered and Color3.fromRGB(255, 120, 120) or Color3.fromRGB(255, 80, 80)
+            }):Play()
+        end)
     end)
 
-    local function updateVisual() BtnBG.Text = App.State.settings.binds[bindKey] and App.State.settings.binds[bindKey].Name or "None" end
-    App.State.uiUpdaters["bind_"..bindKey] = updateVisual
-    BtnBG.MouseButton1Click:Connect(function() BtnBG.Text = "..."; App.State.activeBindBtn = {btn = BtnBG, key = bindKey} end)
+    BtnBG.MouseButton1Click:Connect(function()
+        if App.State.activeBindBtn then
+            local prevKey = App.State.activeBindBtn.key
+            App.State.activeBindBtn = nil
+            if App.State.uiUpdaters["bind_" .. prevKey] then App.State.uiUpdaters["bind_" .. prevKey]() end
+            if prevKey == bindKey then return end
+        end
+        BtnBG.Text = "..."
+        App.State.activeBindBtn = {btn = BtnBG, key = bindKey}
+    end)
 end
 
 App.UI.Factories.createTextBox = function(placeholder, parent, callback)
@@ -2952,6 +3203,7 @@ function App.UI.Factories.createRenameModal(opts)
     cancelBtn.Size = UDim2.new(0.5, -20, 0, 26)
     cancelBtn.Position = UDim2.new(0, 15, 1, -36)
     cancelBtn.BackgroundColor3 = App.UI.Theme.OffColor
+    cancelBtn.AutoButtonColor = false
     cancelBtn.Text = "Cancel"
     cancelBtn.TextColor3 = App.UI.Theme.TextMain
     cancelBtn.Font = Enum.Font.GothamMedium
@@ -2966,37 +3218,118 @@ function App.UI.Factories.createRenameModal(opts)
     changeBtn.Size = UDim2.new(0.5, -20, 0, 26)
     changeBtn.Position = UDim2.new(0.5, 5, 1, -36)
     changeBtn.BackgroundColor3 = App.UI.Theme.OffColor
+    changeBtn.AutoButtonColor = false
     changeBtn.Text = "Change"
     changeBtn.TextColor3 = App.UI.Theme.TextSub
     changeBtn.Font = Enum.Font.GothamBold
     changeBtn.TextSize = 12
     changeBtn.ZIndex = 52
     Instance.new("UICorner", changeBtn).CornerRadius = UDim.new(0, 4)
+    local chStroke = Instance.new("UIStroke", changeBtn)
+    chStroke.Color = App.UI.Theme.Border
+    chStroke.Thickness = 1
+    chStroke.Transparency = 0.25
 
-    cancelBtn.MouseButton1Click:Connect(function()
-        modal.Visible = false
+    local isValidInput = false
+    local isModalOpen = false
+    local function closeModal()
+        if not isModalOpen then
+            modal.Visible = false
+            return
+        end
+        isModalOpen = false
+        App.Services.TweenService:Create(modal, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {BackgroundTransparency = 1}):Play()
+        local tw = App.Services.TweenService:Create(win, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+            Size = UDim2.new(0, 224, 0, 108),
+            Position = UDim2.new(0.5, 0, 0.5, 8)
+        })
+        tw:Play()
+        tw.Completed:Connect(function()
+            if not isModalOpen and modal and modal.Parent then
+                modal.Visible = false
+            end
+        end)
+    end
+
+    cancelBtn.MouseEnter:Connect(function()
+        App.Services.TweenService:Create(cancelBtn, TweenInfo.new(0.16, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {BackgroundColor3 = Color3.fromRGB(48, 48, 60)}):Play()
+        App.Services.TweenService:Create(cStroke, TweenInfo.new(0.16, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Color = App.UI.Theme.Accent}):Play()
     end)
+    cancelBtn.MouseLeave:Connect(function()
+        App.Services.TweenService:Create(cancelBtn, TweenInfo.new(0.16, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {BackgroundColor3 = App.UI.Theme.OffColor}):Play()
+        App.Services.TweenService:Create(cStroke, TweenInfo.new(0.16, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Color = App.UI.Theme.Border}):Play()
+    end)
+
+    changeBtn.MouseEnter:Connect(function()
+        if isValidInput then
+            App.Services.TweenService:Create(changeBtn, TweenInfo.new(0.16, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {BackgroundTransparency = 0.14}):Play()
+            App.Services.TweenService:Create(chStroke, TweenInfo.new(0.16, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Color = Color3.fromRGB(255, 255, 255), Transparency = 0.25}):Play()
+        else
+            App.Services.TweenService:Create(chStroke, TweenInfo.new(0.16, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Color = Color3.fromRGB(255, 90, 90), Transparency = 0}):Play()
+        end
+    end)
+    changeBtn.MouseLeave:Connect(function()
+        App.Services.TweenService:Create(changeBtn, TweenInfo.new(0.16, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {BackgroundTransparency = 0}):Play()
+        App.Services.TweenService:Create(chStroke, TweenInfo.new(0.16, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+            Color = isValidInput and App.UI.Theme.Accent or App.UI.Theme.Border,
+            Transparency = isValidInput and 0 or 0.25
+        }):Play()
+    end)
+
+    cancelBtn.MouseButton1Click:Connect(closeModal)
+
+    local function showWarning(msg)
+        local wasHidden = not warningLbl.Visible or warningLbl.TextTransparency >= 0.95
+        warningLbl.Text = msg
+        warningLbl.Visible = true
+        if wasHidden then
+            warningLbl.TextTransparency = 1
+            warningLbl.Position = UDim2.new(0, 0, 0, 76)
+        end
+        App.Services.TweenService:Create(warningLbl, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            TextTransparency = 0,
+            Position = UDim2.new(0, 0, 0, 70)
+        }):Play()
+    end
+
+    local function hideWarning()
+        if not warningLbl.Visible then return end
+        local tw = App.Services.TweenService:Create(warningLbl, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+            TextTransparency = 1,
+            Position = UDim2.new(0, 0, 0, 75)
+        })
+        tw:Play()
+        tw.Completed:Connect(function()
+            if isValidInput and warningLbl and warningLbl.Parent then
+                warningLbl.Visible = false
+            end
+        end)
+    end
 
     local function runValidation(txt)
         if not opts.validate then return true end
         local okVal, res = pcall(opts.validate, txt)
         if not okVal then
-            warningLbl.Text = "validation error"
-            warningLbl.Visible = true
+            isValidInput = false
+            showWarning("validation error")
             changeBtn.TextColor3 = App.UI.Theme.TextSub
             changeBtn.BackgroundColor3 = App.UI.Theme.OffColor
+            chStroke.Color = App.UI.Theme.Border
             return false
         end
         if res == false or (type(res) == "string" and res ~= "") then
-            warningLbl.Text = (type(res) == "string" and res ~= "") and res or "invalid name"
-            warningLbl.Visible = true
+            isValidInput = false
+            showWarning((type(res) == "string" and res ~= "") and res or "invalid name")
             changeBtn.TextColor3 = App.UI.Theme.TextSub
             changeBtn.BackgroundColor3 = App.UI.Theme.OffColor
+            chStroke.Color = App.UI.Theme.Border
             return false
         end
-        warningLbl.Visible = false
+        isValidInput = true
+        hideWarning()
         changeBtn.TextColor3 = Color3.fromRGB(0, 0, 0)
         changeBtn.BackgroundColor3 = App.UI.Theme.Accent
+        chStroke.Color = App.UI.Theme.Accent
         return true
     end
 
@@ -3016,10 +3349,22 @@ function App.UI.Factories.createRenameModal(opts)
         Input = inputBox,
         Warning = warningLbl,
         ChangeBtn = changeBtn,
+        Close = closeModal,
         Open = function(initialText)
+            isModalOpen = true
             inputBox.Text = initialText or ""
             warningLbl.Visible = false
+            warningLbl.TextTransparency = 1
+            warningLbl.Position = UDim2.new(0, 0, 0, 76)
+            modal.BackgroundTransparency = 1
+            win.Size = UDim2.new(0, 224, 0, 108)
+            win.Position = UDim2.new(0.5, 0, 0.5, 8)
             modal.Visible = true
+            App.Services.TweenService:Create(modal, TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {BackgroundTransparency = 0.7}):Play()
+            App.Services.TweenService:Create(win, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                Size = UDim2.new(0, 260, 0, 130),
+                Position = UDim2.new(0.5, 0, 0.5, 0)
+            }):Play()
         end
     }
 end
@@ -3081,16 +3426,20 @@ function App.UI.Factories.createSideWindowShell(opts)
     layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 
     local scrollThreshold = opts.scrollThreshold or 320
-    layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    local function syncShellScroll()
         local contentHeight = layout.AbsoluteContentSize.Y
-        if contentHeight > scrollThreshold then
+        local winH = scroll.AbsoluteWindowSize.Y
+        local effThreshold = (winH > 10) and (winH - 4) or scrollThreshold
+        if contentHeight > effThreshold then
             scroll.CanvasSize = UDim2.new(0, 0, 0, contentHeight + 10)
             scroll.ScrollingEnabled = true
         else
             scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
             scroll.ScrollingEnabled = false
         end
-    end)
+    end
+    layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncShellScroll)
+    scroll:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(syncShellScroll)
 
     return {
         Window = win,
@@ -3252,6 +3601,7 @@ MainStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 App.UI.HubBtn = Instance.new("TextButton", App.UI.ScreenGui)
 App.UI.HubBtn.Size = UDim2.new(0, 130, 0, 26)
 App.UI.HubBtn.Position = App.State.execState.isMobile and UDim2.new(0, 10, 0, 80) or UDim2.new(0, 15, 0, 70)
+App.UI.HubVisiblePosition = App.UI.HubBtn.Position
 if App.State.execState.isMobile then
     local hubScale = Instance.new("UIScale", App.UI.HubBtn)
     hubScale.Scale = math.clamp(App.State.execState.mobileScale * 1.35, 0.72, 1.0)
@@ -3271,6 +3621,154 @@ local HubStroke = Instance.new("UIStroke", App.UI.HubBtn)
 HubStroke.Color = App.UI.Theme.Border
 HubStroke.Thickness = 1
 HubStroke.Transparency = 1
+local hubHoverTweens = {}
+local function animateHubHover(isHovered)
+    for _, tween in ipairs(hubHoverTweens) do pcall(function() tween:Cancel() end) end
+    table.clear(hubHoverTweens)
+    local info = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    local buttonGoal = isHovered and {
+        BackgroundColor3 = App.UI.Theme.Accent,
+        TextColor3 = App.UI.Theme.Background,
+    } or {
+        BackgroundColor3 = App.UI.Theme.PanelBG,
+        TextColor3 = App.UI.Theme.Accent,
+    }
+    local strokeGoal = {Color = isHovered and App.UI.Theme.Accent or App.UI.Theme.Border}
+    local buttonTween = App.Services.TweenService:Create(App.UI.HubBtn, info, buttonGoal)
+    local strokeTween = App.Services.TweenService:Create(HubStroke, info, strokeGoal)
+    table.insert(hubHoverTweens, buttonTween)
+    table.insert(hubHoverTweens, strokeTween)
+    buttonTween:Play()
+    strokeTween:Play()
+end
+App.UI.HubBtn.MouseEnter:Connect(function() animateHubHover(true) end)
+App.UI.HubBtn.MouseLeave:Connect(function() animateHubHover(false) end)
+
+local interfaceAnimCache = nil
+local interfaceAnimToken = 0
+local interfaceActiveTweens = {}
+local function captureInterfaceAnimationState()
+    local roots = {App.UI.HubBtn, App.UI.StatsContainer, App.UI.PlyStatsContainer}
+    local cache = {}
+    for _, root in ipairs(roots) do
+        if root then
+            local stablePosition = root.Position
+            if root == App.UI.HubBtn and App.UI.HubVisiblePosition then
+                stablePosition = App.UI.HubVisiblePosition
+            elseif root == App.UI.StatsContainer and App.UI.StatsVisiblePosition then
+                stablePosition = App.UI.StatsVisiblePosition
+            elseif root == App.UI.PlyStatsContainer and App.UI.PlyStatsVisiblePosition then
+                stablePosition = App.UI.PlyStatsVisiblePosition
+            end
+            local entry = {root = root, position = stablePosition, descendants = {}}
+            local objects = {root}
+            for _, descendant in ipairs(root:GetDescendants()) do
+                table.insert(objects, descendant)
+            end
+            for _, object in ipairs(objects) do
+                local props = {}
+                for _, property in ipairs({"BackgroundTransparency", "TextTransparency", "TextStrokeTransparency", "ImageTransparency"}) do
+                    local ok, value = pcall(function() return object[property] end)
+                    if ok and type(value) == "number" then props[property] = value end
+                end
+                if next(props) then table.insert(entry.descendants, {object = object, props = props}) end
+                if object:IsA("UIStroke") then
+                    table.insert(entry.descendants, {object = object, props = {Transparency = object.Transparency}})
+                end
+            end
+            table.insert(cache, entry)
+        end
+    end
+    return cache
+end
+
+local function getInterfaceHiddenPosition(entry)
+    local root = entry.root
+    local pos = entry.position
+    if root == App.UI.HubBtn then
+        -- Hub exits through the left edge, together with FPS/Ping.
+        return UDim2.new(0, -150, pos.Y.Scale, pos.Y.Offset)
+    elseif root == App.UI.StatsContainer then
+        -- FPS/Ping exits through the left edge.
+        return UDim2.new(0, -150, pos.Y.Scale, pos.Y.Offset)
+    elseif root == App.UI.PlyStatsContainer then
+        -- Players exits through the right edge.
+        return UDim2.new(1, 150, pos.Y.Scale, pos.Y.Offset)
+    end
+    return pos
+end
+
+App.UI.setInterfaceHidden = function(hidden)
+    hidden = hidden == true
+    App.State.settings.hideScriptInterface = hidden
+    if not interfaceAnimCache then
+        interfaceAnimCache = captureInterfaceAnimationState()
+    end
+
+    interfaceAnimToken = interfaceAnimToken + 1
+    local token = interfaceAnimToken
+    for _, tween in ipairs(interfaceActiveTweens) do pcall(function() tween:Cancel() end) end
+    table.clear(interfaceActiveTweens)
+
+    local tweenInfo = TweenInfo.new(0.32, Enum.EasingStyle.Quart, hidden and Enum.EasingDirection.In or Enum.EasingDirection.Out)
+    local function playInterfaceTween(object, goals)
+        local tween = App.Services.TweenService:Create(object, tweenInfo, goals)
+        table.insert(interfaceActiveTweens, tween)
+        tween:Play()
+        return tween
+    end
+
+    for _, entry in ipairs(interfaceAnimCache) do
+        local root = entry.root
+        if root and root.Parent then
+            local shouldShow = root ~= App.UI.HubBtn or not guiVisible
+            if hidden then
+                root.Visible = shouldShow
+                playInterfaceTween(root, {Position = getInterfaceHiddenPosition(entry)})
+                for _, item in ipairs(entry.descendants) do
+                    if item.object and item.object.Parent then
+                        local goals = {}
+                        for property in pairs(item.props) do goals[property] = 1 end
+                        if next(goals) then playInterfaceTween(item.object, goals) end
+                    end
+                end
+            else
+                root.Visible = shouldShow
+                local hiddenPos = getInterfaceHiddenPosition(entry)
+                root.Position = hiddenPos
+                for _, item in ipairs(entry.descendants) do
+                    if item.object and item.object.Parent then
+                        local startProps, targetProps = {}, {}
+                        for property, value in pairs(item.props) do
+                            startProps[property] = 1
+                            targetProps[property] = value
+                        end
+                        if root == App.UI.HubBtn and item.object == App.UI.HubBtn then
+                            targetProps.BackgroundTransparency = 0.15
+                            targetProps.TextTransparency = 0
+                        elseif root == App.UI.HubBtn and item.object == HubStroke then
+                            targetProps.Transparency = 0
+                        end
+                        pcall(function()
+                            for property, value in pairs(startProps) do item.object[property] = value end
+                        end)
+                        if next(targetProps) then playInterfaceTween(item.object, targetProps) end
+                    end
+                end
+                playInterfaceTween(root, {Position = entry.position})
+            end
+        end
+    end
+
+    if hidden then
+        task.delay(0.34, function()
+            if token ~= interfaceAnimToken or not App.State.settings.hideScriptInterface then return end
+            for _, entry in ipairs(interfaceAnimCache) do
+                if entry.root and entry.root.Parent then entry.root.Visible = false end
+            end
+        end)
+    end
+end
 
 guiVisible = true
 
@@ -3324,45 +3822,30 @@ App.UI.ToggleMenu = function(forceState)
             twGlow:Play()
         end
         
-        if App.State.shared.wlStateShared and App.State.shared.wlStateShared.wl and wlWindow then
-            wlWindow.Visible = true
-            local twWl = App.Services.TweenService:Create(wlWindow, TweenInfo.new(0.35, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Size = UDim2.new(0, 346, 0, 373)})
-            table.insert(App.State.activeTweens, twWl)
-            twWl:Play()
-        end
-        if App.State.shared.wlStateShared and App.State.shared.wlStateShared.cWl and cWlWindow then
-            cWlWindow.Visible = true
-            local twCWl = App.Services.TweenService:Create(cWlWindow, TweenInfo.new(0.35, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Size = UDim2.new(0, 346, 0, 373)})
-            table.insert(App.State.activeTweens, twCWl)
-            twCWl:Play()
-        end
-        if App.State.shared.tpToPlState and tpPlWindow then
-            tpPlWindow.Visible = true
-            local twTpPl = App.Services.TweenService:Create(tpPlWindow, TweenInfo.new(0.35, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Size = UDim2.new(0, 346, 0, 373)})
-            table.insert(App.State.activeTweens, twTpPl)
-            twTpPl:Play()
-        end
-        if App.State.shared.customTpState and customTpWindow then
-            customTpWindow.Visible = true
-            local twCustomTp = App.Services.TweenService:Create(customTpWindow, TweenInfo.new(0.35, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Size = UDim2.new(0, 346, 0, 373)})
-            table.insert(App.State.activeTweens, twCustomTp)
-            twCustomTp:Play()
-        end
-        if App.State.shared.hsState and hsWindow then
-            hsWindow.Visible = true
-            local twHs = App.Services.TweenService:Create(hsWindow, TweenInfo.new(0.35, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Size = UDim2.new(0, 346, 0, 190)})
-            table.insert(App.State.activeTweens, twHs)
-            twHs:Play()
-        end
-        if App.State.shared.wsState and wsWindow then
-            wsWindow.Visible = true
-            local twWs = App.Services.TweenService:Create(wsWindow, TweenInfo.new(0.35, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Size = UDim2.new(0, 346, 0, 373)})
-            table.insert(App.State.activeTweens, twWs)
-            twWs:Play()
+        for _, swPair in ipairs({
+            { App.State.shared.wlStateShared and App.State.shared.wlStateShared.wl, wlWindow },
+            { App.State.shared.wlStateShared and App.State.shared.wlStateShared.cWl, cWlWindow },
+            { App.State.shared.tpToPlState, tpPlWindow },
+            { App.State.shared.customTpState, customTpWindow },
+            { App.State.shared.hsState, hsWindow },
+            { App.State.shared.wsState, wsWindow }
+        }) do
+            if swPair[1] and swPair[2] then
+                local sy, sh = App.State.execState.getSideWindowSlot(swPair[2])
+                App.State.execState.placeSideWindow(swPair[2], sy, sh)
+                swPair[2].Visible = true
+                local twSw = App.Services.TweenService:Create(swPair[2], TweenInfo.new(0.35, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Size = UDim2.new(0, 346, 0, sh)})
+                table.insert(App.State.activeTweens, twSw)
+                twSw:Play()
+            end
         end
     else
-        App.UI.HubBtn.Visible = true
-        App.Services.TweenService:Create(App.UI.HubBtn, TweenInfo.new(0.35, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {BackgroundTransparency = 0.15, TextTransparency = 0}):Play()
+        App.UI.HubBtn.Visible = not (App.State.settings.hideScriptInterface == true)
+        if not App.State.settings.hideScriptInterface then
+            App.UI.HubBtn.BackgroundColor3 = App.UI.Theme.PanelBG
+            App.UI.HubBtn.TextColor3 = App.UI.Theme.Accent
+            App.Services.TweenService:Create(App.UI.HubBtn, TweenInfo.new(0.35, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {BackgroundTransparency = 0.15, TextTransparency = 0}):Play()
+        end
         App.Services.TweenService:Create(HubStroke, TweenInfo.new(0.35, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Transparency = 0}):Play()
         
         local tw = App.Services.TweenService:Create(App.UI.Frame, TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {Size = UDim2.new(0, frameW, 0, 0)})
@@ -3380,55 +3863,28 @@ App.UI.ToggleMenu = function(forceState)
             twGlow:Play()
         end
         
-        if App.State.shared.wlStateShared and App.State.shared.wlStateShared.wl and wlWindow then
-            local twWl = App.Services.TweenService:Create(wlWindow, TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {Size = UDim2.new(0, 0, 0, 373)})
-            table.insert(App.State.activeTweens, twWl)
-            twWl:Play()
-            twWl.Completed:Connect(function(state)
-                if state == Enum.PlaybackState.Completed and not guiVisible then wlWindow.Visible = false end
-            end)
-        end
-        if App.State.shared.wlStateShared and App.State.shared.wlStateShared.cWl and cWlWindow then
-            local twCWl = App.Services.TweenService:Create(cWlWindow, TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {Size = UDim2.new(0, 0, 0, 373)})
-            table.insert(App.State.activeTweens, twCWl)
-            twCWl:Play()
-            twCWl.Completed:Connect(function(state)
-                if state == Enum.PlaybackState.Completed and not guiVisible then cWlWindow.Visible = false end
-            end)
-        end
-        if App.State.shared.tpToPlState and tpPlWindow then
-            local twTpPl = App.Services.TweenService:Create(tpPlWindow, TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {Size = UDim2.new(0, 0, 0, 373)})
-            table.insert(App.State.activeTweens, twTpPl)
-            twTpPl:Play()
-            twTpPl.Completed:Connect(function(state)
-                if state == Enum.PlaybackState.Completed and not guiVisible then tpPlWindow.Visible = false end
-            end)
-        end
-        if App.State.shared.customTpState and customTpWindow then
-            local twCustomTp = App.Services.TweenService:Create(customTpWindow, TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {Size = UDim2.new(0, 0, 0, 373)})
-            table.insert(App.State.activeTweens, twCustomTp)
-            twCustomTp:Play()
-            twCustomTp.Completed:Connect(function(state)
-                if state == Enum.PlaybackState.Completed and not guiVisible then customTpWindow.Visible = false end
-            end)
-        end
-        if App.State.shared.hsState and hsWindow then
-            local twHs = App.Services.TweenService:Create(hsWindow, TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {Size = UDim2.new(0, 0, 0, 190)})
-            table.insert(App.State.activeTweens, twHs)
-            twHs:Play()
-            twHs.Completed:Connect(function(state)
-                if state == Enum.PlaybackState.Completed and not guiVisible then hsWindow.Visible = false end
-            end)
-        end
-        if App.State.shared.wsState and wsWindow then
-            local twWs = App.Services.TweenService:Create(wsWindow, TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {Size = UDim2.new(0, 0, 0, 373)})
-            table.insert(App.State.activeTweens, twWs)
-            twWs:Play()
-            twWs.Completed:Connect(function(state)
-                if state == Enum.PlaybackState.Completed and not guiVisible then wsWindow.Visible = false end
-            end)
+        for _, swPair in ipairs({
+            { App.State.shared.wlStateShared and App.State.shared.wlStateShared.wl, wlWindow },
+            { App.State.shared.wlStateShared and App.State.shared.wlStateShared.cWl, cWlWindow },
+            { App.State.shared.tpToPlState, tpPlWindow },
+            { App.State.shared.customTpState, customTpWindow },
+            { App.State.shared.hsState, hsWindow },
+            { App.State.shared.wsState, wsWindow }
+        }) do
+            if swPair[1] and swPair[2] then
+                local _, sh = App.State.execState.getSideWindowSlot(swPair[2])
+                local twSw = App.Services.TweenService:Create(swPair[2], TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {Size = UDim2.new(0, 0, 0, sh)})
+                table.insert(App.State.activeTweens, twSw)
+                twSw:Play()
+                twSw.Completed:Connect(function(state)
+                    if state == Enum.PlaybackState.Completed and not guiVisible then swPair[2].Visible = false end
+                end)
+            end
         end
     end
+end
+if App.UI.setInterfaceHidden then
+    App.UI.setInterfaceHidden(App.State.settings.hideScriptInterface == true)
 end
 
 App.UI.HubBtn.MouseButton1Click:Connect(function()
@@ -3562,14 +4018,29 @@ SearchBar.FocusLost:Connect(function(enterPressed)
             if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and desc.Text ~= "" and desc.Text ~= "i" and desc.Text ~= "X" and desc.Text ~= "..." then
                 local lowerText = string.lower(desc.Text)
                 if fuzzyMatch(lowerText, q) or (rawQ == "fov" and string.find(lowerText, "fov", 1, true)) then
-                    local container = desc:FindFirstAncestorWhichIsA("Frame")
-                    if container then
-                        local pick = container:FindFirstChild("pickImage", true)
-                        if not pick then
-                            local parentBtn = desc:FindFirstAncestorWhichIsA("TextButton")
-                            if parentBtn then pick = parentBtn:FindFirstChild("pickImage", true) end
+                    local pick = nil
+                    local parentBtn = desc:IsA("TextButton") and desc or desc:FindFirstAncestorWhichIsA("TextButton")
+                    if parentBtn then
+                        pick = parentBtn:FindFirstChild("pickImage")
+                    end
+                    if not pick then
+                        local cur = desc.Parent
+                        while cur and cur ~= tabInfo.page do
+                            if cur:IsA("Frame") or cur:IsA("TextButton") then
+                                local directPick = cur:FindFirstChild("pickImage")
+                                if directPick then
+                                    pick = directPick
+                                    break
+                                end
+                            end
+                            cur = cur.Parent
                         end
-                        if pick then
+                    end
+                    if not pick then
+                        local container = desc:FindFirstAncestorWhichIsA("Frame")
+                        if container then pick = container:FindFirstChild("pickImage", true) end
+                    end
+                    if pick then
                             local stroke = pick:FindFirstChildOfClass("UIStroke")
                             if stroke then
                                 local score = 100
@@ -3591,7 +4062,6 @@ SearchBar.FocusLost:Connect(function(enterPressed)
                                 end
                             end
                         end
-                    end
                 end
             end
         end
@@ -3600,6 +4070,14 @@ SearchBar.FocusLost:Connect(function(enterPressed)
     if bestMatch and bestPick and bestTab then
         searchDebounce = true
         bestTab.switch()
+        pcall(function()
+            local cur = bestMatch.Parent
+            while cur and cur ~= bestTab.page do
+                local expandFn = App.State.shared and App.State.shared.searchExpanders and App.State.shared.searchExpanders[cur]
+                if type(expandFn) == "function" then expandFn() end
+                cur = cur.Parent
+            end
+        end)
         task.spawn(function()
             for i = 1, 5 do
                 App.Services.TweenService:Create(bestPick, TweenInfo.new(0.15), {Transparency = 0}):Play()
@@ -3706,7 +4184,7 @@ table.insert(App.State.scriptConnections, App.Services.RunService.RenderStepped:
             and math.abs(targetPos.Y.Offset - cur.Y.Offset) < 0.5 then
             DragBar.Position = targetPos
         else
-            local alpha = math.clamp(1 - math.exp(-22 * (dt or 0.016)), 0.05, 1)
+            local alpha = math.clamp(1 - math.exp(-8 * (dt or 0.016)), 0.02, 1)
             DragBar.Position = cur:Lerp(targetPos, alpha)
         end
     end
@@ -4325,30 +4803,19 @@ App.State.shared.toggleTpToPlayerRef = function(forceClose)
     App.State.shared.tpToPlState = (forceClose ~= true) and (not App.State.shared.tpToPlState) or false
     if App.State.shared.TpPlBtn then App.State.shared.TpPlBtn.Text = App.State.shared.tpToPlState and "TP to Player <" or "TP to Player >" end
     if App.State.shared.tpToPlState then
-        if App.State.shared.wlStateShared and App.State.shared.wlStateShared.wl and App.State.shared.toggleWlRef then App.State.shared.toggleWlRef(true); if App.State.shared.wlBlink then App.State.shared.wlBlink() end end
-        if App.State.shared.wlStateShared and App.State.shared.wlStateShared.cWl and App.State.shared.toggleCWlRef then App.State.shared.toggleCWlRef(true); if App.State.shared.cWlBlink then App.State.shared.cWlBlink() end end
-        if App.State.shared.customTpState and App.State.shared.toggleCustomTpRef then App.State.shared.toggleCustomTpRef(true); if App.State.shared.cTpBlink then App.State.shared.cTpBlink() end end
-        if App.State.shared.wsState and App.State.shared.toggleWeaponStealerRef then App.State.shared.toggleWeaponStealerRef(true); if App.State.shared.wsBlink then App.State.shared.wsBlink() end end
-        if not App.UI.Windows.TpToPlayerWindow.Visible then
-            App.UI.Windows.TpToPlayerWindow.Visible = true
-            App.UI.Windows.TpToPlayerWindow.Size = UDim2.new(0, 0, 0, 373)
-        end
-        App.State.execState.placeSideWindow(App.UI.Windows.TpToPlayerWindow, 0, 373)
-        local tw = App.Services.TweenService:Create(App.UI.Windows.TpToPlayerWindow, TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Size = UDim2.new(0, 346, 0, 373)})
-        table.insert(App.State.activeTweens, tw)
-        tw:Play()
+        App.State.execState.openSideWindow("tpToPl", App.UI.Windows.TpToPlayerWindow, function()
+            App.State.shared.toggleTpToPlayerRef(true)
+            if App.State.shared.tpPlBlink then App.State.shared.tpPlBlink() end
+        end)
     else
-        local tw = App.Services.TweenService:Create(App.UI.Windows.TpToPlayerWindow, TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {Size = UDim2.new(0, 0, 0, 373)})
-        table.insert(App.State.activeTweens, tw)
-        tw:Play()
-        tw.Completed:Connect(function(state) if state == Enum.PlaybackState.Completed and not App.State.shared.tpToPlState then App.UI.Windows.TpToPlayerWindow.Visible = false end end)
+        App.State.execState.closeSideWindow("tpToPl", App.UI.Windows.TpToPlayerWindow, function() return App.State.shared.tpToPlState end)
     end
 end
 TpPlCloseBtn.MouseButton1Click:Connect(function() App.State.shared.toggleTpToPlayerRef(); if App.State.shared.tpPlBlink then App.State.shared.tpPlBlink() end end)
 
 table.insert(App.State.scriptConnections, App.UI.Frame:GetPropertyChangedSignal("Position"):Connect(function()
     if App.State.isScriptActive and App.State.shared.tpToPlState then
-        App.State.execState.placeSideWindow(App.UI.Windows.TpToPlayerWindow, 0, 373)
+        App.State.execState.placeSideWindow(App.UI.Windows.TpToPlayerWindow)
     end
 end))
 
@@ -4468,30 +4935,19 @@ App.State.shared.toggleCustomTpRef = function(forceClose)
     App.State.shared.customTpState = (forceClose ~= true) and (not App.State.shared.customTpState) or false
     if App.State.shared.CustomTpBtn then App.State.shared.CustomTpBtn.Text = App.State.shared.customTpState and "Custom TP List <" or "Custom TP List >" end
     if App.State.shared.customTpState then
-        if App.State.shared.wlStateShared and App.State.shared.wlStateShared.wl and App.State.shared.toggleWlRef then App.State.shared.toggleWlRef(true); if App.State.shared.wlBlink then App.State.shared.wlBlink() end end
-        if App.State.shared.wlStateShared and App.State.shared.wlStateShared.cWl and App.State.shared.toggleCWlRef then App.State.shared.toggleCWlRef(true); if App.State.shared.cWlBlink then App.State.shared.cWlBlink() end end
-        if App.State.shared.tpToPlState and App.State.shared.toggleTpToPlayerRef then App.State.shared.toggleTpToPlayerRef(true); if App.State.shared.tpPlBlink then App.State.shared.tpPlBlink() end end
-        if App.State.shared.wsState and App.State.shared.toggleWeaponStealerRef then App.State.shared.toggleWeaponStealerRef(true); if App.State.shared.wsBlink then App.State.shared.wsBlink() end end
-        if not App.UI.Windows.CustomTpWindow.Visible then
-            App.UI.Windows.CustomTpWindow.Visible = true
-            App.UI.Windows.CustomTpWindow.Size = UDim2.new(0, 0, 0, 373)
-        end
-        App.State.execState.placeSideWindow(App.UI.Windows.CustomTpWindow, 0, 373)
-        local tw = App.Services.TweenService:Create(App.UI.Windows.CustomTpWindow, TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Size = UDim2.new(0, 346, 0, 373)})
-        table.insert(App.State.activeTweens, tw)
-        tw:Play()
+        App.State.execState.openSideWindow("customTp", App.UI.Windows.CustomTpWindow, function()
+            App.State.shared.toggleCustomTpRef(true)
+            if App.State.shared.cTpBlink then App.State.shared.cTpBlink() end
+        end)
     else
-        local tw = App.Services.TweenService:Create(App.UI.Windows.CustomTpWindow, TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {Size = UDim2.new(0, 0, 0, 373)})
-        table.insert(App.State.activeTweens, tw)
-        tw:Play()
-        tw.Completed:Connect(function(state) if state == Enum.PlaybackState.Completed and not App.State.shared.customTpState then App.UI.Windows.CustomTpWindow.Visible = false end end)
+        App.State.execState.closeSideWindow("customTp", App.UI.Windows.CustomTpWindow, function() return App.State.shared.customTpState end)
     end
 end
 CTpCloseBtn.MouseButton1Click:Connect(function() App.State.shared.toggleCustomTpRef(); if App.State.shared.cTpBlink then App.State.shared.cTpBlink() end end)
 
 table.insert(App.State.scriptConnections, App.UI.Frame:GetPropertyChangedSignal("Position"):Connect(function()
     if App.State.isScriptActive and App.State.shared.customTpState then
-        App.State.execState.placeSideWindow(App.UI.Windows.CustomTpWindow, 0, 373)
+        App.State.execState.placeSideWindow(App.UI.Windows.CustomTpWindow)
     end
 end))
 
@@ -4658,23 +5114,12 @@ do
         App.State.shared.wlStateShared.wl = (forceClose ~= true) and (not App.State.shared.wlStateShared.wl) or false
         ToggleBtn.Text = App.State.shared.wlStateShared.wl and (App.State.isWarTycoon and "Aimbot & Silent Aim Whitelist <" or "Aimbot Whitelist <") or (App.State.isWarTycoon and "Aimbot & Silent Aim Whitelist >" or "Aimbot Whitelist >")
         if App.State.shared.wlStateShared.wl then
-            if App.State.shared.wlStateShared.cWl and App.State.shared.toggleCWlRef then App.State.shared.toggleCWlRef(true); if App.State.shared.cWlBlink then App.State.shared.cWlBlink() end end
-            if App.State.shared.tpToPlState and App.State.shared.toggleTpToPlayerRef then App.State.shared.toggleTpToPlayerRef(true); if App.State.shared.tpPlBlink then App.State.shared.tpPlBlink() end end
-            if App.State.shared.customTpState and App.State.shared.toggleCustomTpRef then App.State.shared.toggleCustomTpRef(true); if App.State.shared.cTpBlink then App.State.shared.cTpBlink() end end
-            if App.State.shared.wsState and App.State.shared.toggleWeaponStealerRef then App.State.shared.toggleWeaponStealerRef(true); if App.State.shared.wsBlink then App.State.shared.wsBlink() end end
-            if not App.UI.Windows.WhitelistWindow.Visible then
-                App.UI.Windows.WhitelistWindow.Visible = true
-                App.UI.Windows.WhitelistWindow.Size = UDim2.new(0, 0, 0, 373)
-            end
-            App.State.execState.placeSideWindow(App.UI.Windows.WhitelistWindow, 0, 373)
-            local tw = App.Services.TweenService:Create(App.UI.Windows.WhitelistWindow, TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Size = UDim2.new(0, 346, 0, 373)})
-            table.insert(App.State.activeTweens, tw)
-            tw:Play()
+            App.State.execState.openSideWindow("wl", App.UI.Windows.WhitelistWindow, function()
+                toggleWlWindow(true)
+                if App.State.shared.wlBlink then App.State.shared.wlBlink() end
+            end)
         else
-            local tw = App.Services.TweenService:Create(App.UI.Windows.WhitelistWindow, TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {Size = UDim2.new(0, 0, 0, 373)})
-            table.insert(App.State.activeTweens, tw)
-            tw:Play()
-            tw.Completed:Connect(function(state) if state == Enum.PlaybackState.Completed and App.State.shared.wlStateShared and not App.State.shared.wlStateShared.wl then App.UI.Windows.WhitelistWindow.Visible = false end end)
+            App.State.execState.closeSideWindow("wl", App.UI.Windows.WhitelistWindow, function() return App.State.shared.wlStateShared and App.State.shared.wlStateShared.wl end)
         end
     end
     App.State.shared.toggleWlRef = toggleWlWindow
@@ -4684,7 +5129,7 @@ do
 
     table.insert(App.State.scriptConnections, App.UI.Frame:GetPropertyChangedSignal("Position"):Connect(function()
         if App.State.isScriptActive and App.State.shared.wlStateShared and App.State.shared.wlStateShared.wl then
-            App.State.execState.placeSideWindow(App.UI.Windows.WhitelistWindow, 0, 373)
+            App.State.execState.placeSideWindow(App.UI.Windows.WhitelistWindow)
         end
     end))
 
@@ -4865,7 +5310,7 @@ do
 
     App.UI.Windows.HitSoundWindow = Instance.new("Frame", App.UI.ScreenGui)
     App.UI.Windows.HitSoundWindow.Name = "HitSoundMenu"
-    App.UI.Windows.HitSoundWindow.Size = UDim2.new(0, 0, 0, 190)
+    App.UI.Windows.HitSoundWindow.Size = UDim2.new(0, 0, 0, 373)
     if App.State.execState.isMobile then Instance.new("UIScale", App.UI.Windows.HitSoundWindow).Scale = App.State.execState.mobileScale end
     App.UI.Windows.HitSoundWindow.BackgroundColor3 = App.UI.Theme.Background
     App.UI.Windows.HitSoundWindow.BackgroundTransparency = App.UI.Theme.BackgroundTrans
@@ -4886,19 +5331,6 @@ do
     HSTitle.Font = Enum.Font.GothamBold
     HSTitle.TextSize = 13
     HSTitle.TextXAlignment = Enum.TextXAlignment.Left
-
-    local HSBetaBox = Instance.new("Frame", HSTitle)
-    HSBetaBox.Size = UDim2.new(0, 36, 0, 16)
-    HSBetaBox.Position = UDim2.new(0, 75, 0.5, -8)
-    HSBetaBox.BackgroundColor3 = App.UI.Theme.Accent
-    Instance.new("UICorner", HSBetaBox).CornerRadius = UDim.new(0, 4)
-    local HSBetaLbl = Instance.new("TextLabel", HSBetaBox)
-    HSBetaLbl.Size = UDim2.new(1, 0, 1, 0)
-    HSBetaLbl.BackgroundTransparency = 1
-    HSBetaLbl.Text = "BETA"
-    HSBetaLbl.TextColor3 = Color3.fromRGB(0, 0, 0)
-    HSBetaLbl.Font = Enum.Font.GothamBold
-    HSBetaLbl.TextSize = 10
 
     local HSCloseBtn = Instance.new("TextButton", App.UI.Windows.HitSoundWindow)
     HSCloseBtn.Size = UDim2.new(0, 20, 0, 20)
@@ -5033,24 +5465,18 @@ do
     end))
 
     App.State.shared.hsState = false
-    local function toggleHSWindow()
-        App.State.shared.hsState = not App.State.shared.hsState
+    local function toggleHSWindow(forceClose)
+        if forceClose == true and not App.State.shared.hsState then return end
+        App.State.shared.hsState = (forceClose ~= true) and (not App.State.shared.hsState) or false
         HSToggleBtn.Text = App.State.shared.hsState and "Hit Sounds <" or "Hit Sounds >"
 
         if App.State.shared.hsState then
-            if not App.UI.Windows.HitSoundWindow.Visible then
-                App.UI.Windows.HitSoundWindow.Visible = true
-                App.UI.Windows.HitSoundWindow.Size = UDim2.new(0, 0, 0, 190)
-            end
-            App.State.execState.placeSideWindow(App.UI.Windows.HitSoundWindow, 383, 190)
-            local tw = App.Services.TweenService:Create(App.UI.Windows.HitSoundWindow, TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Size = UDim2.new(0, 346, 0, 190)})
-            table.insert(App.State.activeTweens, tw)
-            tw:Play()
+            App.State.execState.openSideWindow("hs", App.UI.Windows.HitSoundWindow, function()
+                toggleHSWindow(true)
+                if App.State.shared.hsBlink then App.State.shared.hsBlink() end
+            end)
         else
-            local tw = App.Services.TweenService:Create(App.UI.Windows.HitSoundWindow, TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {Size = UDim2.new(0, 0, 0, 190)})
-            table.insert(App.State.activeTweens, tw)
-            tw:Play()
-            tw.Completed:Connect(function(state) if state == Enum.PlaybackState.Completed and not App.State.shared.hsState then App.UI.Windows.HitSoundWindow.Visible = false end end)
+            App.State.execState.closeSideWindow("hs", App.UI.Windows.HitSoundWindow, function() return App.State.shared.hsState end)
         end
     end
     HSToggleBtn.MouseButton1Click:Connect(function() App.State.shared.hsBlink(); toggleHSWindow() end)
@@ -5058,7 +5484,7 @@ do
 
     table.insert(App.State.scriptConnections, App.UI.Frame:GetPropertyChangedSignal("Position"):Connect(function()
         if App.State.isScriptActive and App.State.shared.hsState then
-            App.State.execState.placeSideWindow(App.UI.Windows.HitSoundWindow, 383, 190)
+            App.State.execState.placeSideWindow(App.UI.Windows.HitSoundWindow)
         end
     end))
 
@@ -5163,9 +5589,21 @@ do
     local hitSoundsList = {
         {name = "none", id = ""},
         {name = "bubble", id = "rbxassetid://7322736504"},
+        {name = "bubble pop", id = "rbxassetid://6534947588"},
+        {name = "pop", id = "rbxassetid://198598793"},
+        {name = "PVZ Ding", id = "rbxassetid://5276754334"},
+        {name = "bell ding", id = "rbxassetid://7128958209"},
+        {name = "osu", id = "rbxassetid://7149255551"},
+        {name = "click", id = "rbxassetid://4499400560"},
+        {name = "skeet", id = "rbxassetid://5633695679"},
+        {name = "neverlose", id = "rbxassetid://6534948092"},
+        {name = "gamesense", id = "rbxassetid://4817809188"},
+        {name = "fatality", id = "rbxassetid://6534947869"},
+        {name = "bameware", id = "rbxassetid://6565367558"},
+        {name = "rust", id = "rbxassetid://1255040462"},
+        {name = "cod", id = "rbxassetid://160432334"},
         {name = "glass", id = "rbxassetid://1347140027"},
         {name = "hitmarker", id = "rbxassetid://705502934"},
-        {name = "PVZ Ding", id = "rbxassetid://5276754334"},
         {name = "munch", id = "rbxassetid://5630037419"},
         {name = "undertale", id = "rbxassetid://623904185"},
         {name = "tf2 bonk!", id = "rbxassetid://130944130"},
@@ -5418,23 +5856,12 @@ local function toggleCWlWindow(forceClose)
     App.State.shared.wlStateShared.cWl = (forceClose ~= true) and (not App.State.shared.wlStateShared.cWl) or false
     CrateToggleBtn.Text = App.State.shared.wlStateShared.cWl and "Crate Whitelist <" or "Crate Whitelist >"
     if App.State.shared.wlStateShared.cWl then
-        if App.State.shared.wlStateShared.wl and App.State.shared.toggleWlRef then App.State.shared.toggleWlRef(true); if App.State.shared.wlBlink then App.State.shared.wlBlink() end end
-        if App.State.shared.tpToPlState and App.State.shared.toggleTpToPlayerRef then App.State.shared.toggleTpToPlayerRef(true); if App.State.shared.tpPlBlink then App.State.shared.tpPlBlink() end end
-        if App.State.shared.customTpState and App.State.shared.toggleCustomTpRef then App.State.shared.toggleCustomTpRef(true); if App.State.shared.cTpBlink then App.State.shared.cTpBlink() end end
-        if App.State.shared.wsState and App.State.shared.toggleWeaponStealerRef then App.State.shared.toggleWeaponStealerRef(true); if App.State.shared.wsBlink then App.State.shared.wsBlink() end end
-        if not App.UI.Windows.CrateWhitelistWindow.Visible then
-            App.UI.Windows.CrateWhitelistWindow.Visible = true
-            App.UI.Windows.CrateWhitelistWindow.Size = UDim2.new(0, 0, 0, 373)
-        end
-        App.State.execState.placeSideWindow(App.UI.Windows.CrateWhitelistWindow, 0, 373)
-        local tw = App.Services.TweenService:Create(App.UI.Windows.CrateWhitelistWindow, TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Size = UDim2.new(0, 346, 0, 373)})
-        table.insert(App.State.activeTweens, tw)
-        tw:Play()
+        App.State.execState.openSideWindow("cWl", App.UI.Windows.CrateWhitelistWindow, function()
+            toggleCWlWindow(true)
+            if App.State.shared.cWlBlink then App.State.shared.cWlBlink() end
+        end)
     else
-        local tw = App.Services.TweenService:Create(App.UI.Windows.CrateWhitelistWindow, TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {Size = UDim2.new(0, 0, 0, 373)})
-        table.insert(App.State.activeTweens, tw)
-        tw:Play()
-        tw.Completed:Connect(function(state) if state == Enum.PlaybackState.Completed and App.State.shared.wlStateShared and not App.State.shared.wlStateShared.cWl then App.UI.Windows.CrateWhitelistWindow.Visible = false end end)
+        App.State.execState.closeSideWindow("cWl", App.UI.Windows.CrateWhitelistWindow, function() return App.State.shared.wlStateShared and App.State.shared.wlStateShared.cWl end)
     end
 end
 App.State.shared.toggleCWlRef = toggleCWlWindow
@@ -5444,7 +5871,7 @@ CWlCloseBtn.MouseButton1Click:Connect(function() toggleCWlWindow(); if App.State
 
 table.insert(App.State.scriptConnections, App.UI.Frame:GetPropertyChangedSignal("Position"):Connect(function()
     if App.State.isScriptActive and App.State.shared.wlStateShared and App.State.shared.wlStateShared.cWl then
-        App.State.execState.placeSideWindow(App.UI.Windows.CrateWhitelistWindow, 0, 373)
+        App.State.execState.placeSideWindow(App.UI.Windows.CrateWhitelistWindow)
     end
 end))
 
@@ -5637,16 +6064,20 @@ do
     WSLayout.Padding = UDim.new(0, 4)
     WSLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
     
-    WSLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    local function syncWSScroll()
         local contentHeight = WSLayout.AbsoluteContentSize.Y
-        if contentHeight > (32 * 9) then
+        local winH = WSListScroll.AbsoluteWindowSize.Y
+        local effThreshold = (winH > 10) and (winH - 4) or (32 * 9)
+        if contentHeight > effThreshold then
             WSListScroll.CanvasSize = UDim2.new(0, 0, 0, contentHeight + 10)
             WSListScroll.ScrollingEnabled = true
         else
             WSListScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
             WSListScroll.ScrollingEnabled = false
         end
-    end)
+    end
+    WSLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncWSScroll)
+    WSListScroll:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(syncWSScroll)
     
     if not App.State.shared.wlStateShared then App.State.shared.wlStateShared = { wl = false, cWl = false } end
     App.State.shared.wsState = false
@@ -5659,46 +6090,20 @@ do
         end
         WSBtn.Text = App.State.shared.wsState and "Weapon Stealer <" or "Weapon Stealer >"
         if App.State.shared.wsState then
-            if App.State.shared.wlStateShared and App.State.shared.wlStateShared.wl and App.State.shared.toggleWlRef then App.State.shared.toggleWlRef(true); if App.State.shared.wlBlink then App.State.shared.wlBlink() end end
-            if App.State.shared.wlStateShared and App.State.shared.wlStateShared.cWl and App.State.shared.toggleCWlRef then App.State.shared.toggleCWlRef(true); if App.State.shared.cWlBlink then App.State.shared.cWlBlink() end end
-            if App.State.shared.tpToPlState and App.State.shared.toggleTpToPlayerRef then App.State.shared.toggleTpToPlayerRef(true); if App.State.shared.tpPlBlink then App.State.shared.tpPlBlink() end end
-            if App.State.shared.customTpState and App.State.shared.toggleCustomTpRef then App.State.shared.toggleCustomTpRef(true); if App.State.shared.cTpBlink then App.State.shared.cTpBlink() end end
-            
-            if not App.UI.Windows.WeaponStealerWindow.Visible then
-                App.UI.Windows.WeaponStealerWindow.Visible = true
-                App.UI.Windows.WeaponStealerWindow.Size = UDim2.new(0, 0, 0, 373)
-            end
-            App.State.execState.placeSideWindow(App.UI.Windows.WeaponStealerWindow, 0, 373)
-            local tw = App.Services.TweenService:Create(App.UI.Windows.WeaponStealerWindow, TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Size = UDim2.new(0, 346, 0, 373)})
-            table.insert(App.State.activeTweens, tw)
-            tw:Play()
+            App.State.execState.openSideWindow("ws", App.UI.Windows.WeaponStealerWindow, function()
+                App.State.shared.toggleWeaponStealerRef(true)
+                if App.State.shared.wsBlink then App.State.shared.wsBlink() end
+            end)
         else
-            local tw = App.Services.TweenService:Create(App.UI.Windows.WeaponStealerWindow, TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {Size = UDim2.new(0, 0, 0, 373)})
-            table.insert(App.State.activeTweens, tw)
-            tw:Play()
-            tw.Completed:Connect(function(state) if state == Enum.PlaybackState.Completed and not App.State.shared.wsState then App.UI.Windows.WeaponStealerWindow.Visible = false end end)
+            App.State.execState.closeSideWindow("ws", App.UI.Windows.WeaponStealerWindow, function() return App.State.shared.wsState end)
         end
     end
-    
-    local function wrapToggle(toggleRefName)
-        local original = App.State.shared[toggleRefName]
-        if original then
-            App.State.shared[toggleRefName] = function(force)
-                original(force)
-                if not force and App.State.shared.wsState then App.State.shared.toggleWeaponStealerRef(true) end
-            end
-        end
-    end
-    wrapToggle("toggleWlRef")
-    wrapToggle("toggleCWlRef")
-    wrapToggle("toggleTpToPlayerRef")
-    wrapToggle("toggleCustomTpRef")
     
     WSBtn.MouseButton1Click:Connect(function() App.State.shared.wsBlink(); App.State.shared.toggleWeaponStealerRef() end)
     WSCloseBtn.MouseButton1Click:Connect(function() App.State.shared.toggleWeaponStealerRef(); if App.State.shared.wsBlink then App.State.shared.wsBlink() end end)
     
     table.insert(App.State.scriptConnections, App.UI.Frame:GetPropertyChangedSignal("Position"):Connect(function()
-        if App.State.isScriptActive and App.State.shared.wsState then App.State.execState.placeSideWindow(App.UI.Windows.WeaponStealerWindow, 0, 373) end
+        if App.State.isScriptActive and App.State.shared.wsState then App.State.execState.placeSideWindow(App.UI.Windows.WeaponStealerWindow) end
     end))
     
     local function populateWeapons(filterText)
@@ -6023,10 +6428,14 @@ do
     })
 
     local ALLOWED_HIT_SOUNDS = {
-        ["none"] = true, ["bubble"] = true, ["glass"] = true, ["hitmarker"] = true,
-        ["PVZ Ding"] = true, ["munch"] = true, ["undertale"] = true, ["tf2 bonk!"] = true,
-        ["lobotomy"] = true, ["cat tom"] = true, ["YEI"] = true, ["meme ahh"] = true,
-        ["minecraft"] = true, ["cat laugh"] = true, ["Sheldon Bazinga"] = true, ["ah"] = true,
+        ["none"] = true, ["bubble"] = true, ["bubble pop"] = true, ["pop"] = true,
+        ["PVZ Ding"] = true, ["bell ding"] = true, ["osu"] = true, ["click"] = true,
+        ["skeet"] = true, ["neverlose"] = true, ["gamesense"] = true, ["fatality"] = true,
+        ["bameware"] = true, ["rust"] = true, ["cod"] = true,
+        ["glass"] = true, ["hitmarker"] = true, ["munch"] = true, ["undertale"] = true,
+        ["tf2 bonk!"] = true, ["lobotomy"] = true, ["cat tom"] = true, ["YEI"] = true,
+        ["meme ahh"] = true, ["minecraft"] = true, ["cat laugh"] = true,
+        ["Sheldon Bazinga"] = true, ["ah"] = true,
     }
     local ALLOWED_CONFIG_SCHEMA = {
         aimbot = "boolean", wallCheck = "boolean", noAimbotOnFriends = "boolean", teamCheck = "boolean", fovEnabled = "boolean",
@@ -6038,8 +6447,8 @@ do
         noclip = "boolean", infiniteJump = "boolean", customWalkspeed = "boolean",
         walkspeedValue = { type = "number", min = 16, max = 1000 }, freeCam = "boolean",
         freeCamSpeed = { type = "number", min = 5, max = 1000 }, customFovToggle = "boolean",
-        customFovValue = { type = "number", min = 5, max = 120 }, noFallDmg = "boolean",
-        shootWhileSprinting = "boolean", noExplosions = "boolean", antiAfk = "boolean",
+        customFovValue = { type = "number", min = 5, max = 120 }, disableGunZoom = "boolean", disableVehicleZoom = "boolean", noFallDmg = "boolean",
+        shootWhileSprinting = "boolean", noExplosions = "boolean", antiAfk = "boolean", hideScriptInterface = "boolean",
         esp = "boolean", espBoxes = "boolean", espNames = "boolean", espDist = "boolean",
         espHealth = "boolean", espTeams = "boolean", espTeamsWhite = "boolean", weapon = "boolean",
         chams = "boolean", chamsPriority = { type = "string", allowed = { Character = true, Center = true } },
@@ -6050,6 +6459,12 @@ do
         airdropTypes = "table",
         hitSound = { type = "string", allowed = ALLOWED_HIT_SOUNDS },
         hitSoundVolume = { type = "number", min = 0, max = 10 },
+        ca_enabled = "boolean",
+        ca_type = { type = "string", allowed = { ["Dot"] = true, ["— · —"] = true, ["Cross"] = true, ["Gap Cross"] = true, ["X"] = true, ["Square"] = true, ["Circle"] = true } },
+        ca_colorR = { type = "number", min = 0, max = 255 },
+        ca_colorG = { type = "number", min = 0, max = 255 },
+        ca_colorB = { type = "number", min = 0, max = 255 },
+        ca_size = { type = "number", min = 2, max = 40 },
         accentR = { type = "number", min = 0, max = 255 },
         accentG = { type = "number", min = 0, max = 255 },
         accentB = { type = "number", min = 0, max = 255 },
@@ -6205,16 +6620,16 @@ do
                                 for bk, bv in pairs(v) do
                                     if type(bk) ~= "string" or not ALLOWED_BIND_SCHEMA[bk] then
                                         table.insert(validationErrors, "unknown bind key '" .. tostring(bk) .. "'")
-                                    elseif bv == false or bv == "None" then
+                                    elseif bv == false or bv == "None" or bv == "Unknown" then
                                         cleanBinds[bk] = false
                                     elseif type(bv) == "string" then
                                         local okKey, res = pcall(function() return Enum.KeyCode[bv] end)
-                                        if okKey and res then
+                                        if okKey and res and res ~= Enum.KeyCode.Unknown then
                                             cleanBinds[bk] = res
                                         else
                                             local okUit, resUit = pcall(function() return Enum.UserInputType[bv] end)
                                             if okUit and resUit then
-                                                cleanBinds[bk] = resUit
+                                                cleanBinds[bk] = false
                                             else
                                                 table.insert(validationErrors, "invalid bind value '" .. bv .. "' for '" .. bk .. "'")
                                             end
@@ -6292,7 +6707,7 @@ do
             for k, v in pairs(pending) do
                 if k == "binds" then
                     for bindK, keyEnum in pairs(v) do
-                        if keyEnum == false then
+                        if keyEnum == false or keyEnum == Enum.KeyCode.Unknown then
                             settings.binds[bindK] = nil
                         else
                             settings.binds[bindK] = keyEnum
@@ -6351,6 +6766,9 @@ do
     end
 
     local isSavingConfig = false
+    local pendingUpdatedConfig = nil
+    local pendingNewConfig = nil
+    local queuedForceRefresh = false
     App.UI.Factories.createDualActionButtons("Save Config", "Load Config", ConfigGroup, 
         function()
             if isSavingConfig then return end
@@ -6499,7 +6917,13 @@ do
                 end
                 return
             end
-            if App.UI.sendBindNotification then App.UI.sendBindNotification("Saved config: " .. cleanName, nil, 2) end
+            if mainExisted then
+                pendingUpdatedConfig = cleanName
+                pendingNewConfig = nil
+            else
+                pendingUpdatedConfig = nil
+                pendingNewConfig = cleanName
+            end
             refreshConfigs(true)
             end)
             isSavingConfig = false
@@ -6535,10 +6959,14 @@ do
 
     local lastConfigsHash = ""
     local isRefreshingConfigs = false
+    App.State.shared.refreshConfigs = function(forceRefresh) if refreshConfigs then refreshConfigs(forceRefresh) end end
 
     refreshConfigs = function(forceRefresh)
         if type(listfiles) ~= "function" then return end
-        if isRefreshingConfigs then return end
+        if isRefreshingConfigs then
+            if forceRefresh then queuedForceRefresh = true end
+            return
+        end
         isRefreshingConfigs = true
         task.spawn(function()
             local okRef, errRef = pcall(function()
@@ -6594,7 +7022,19 @@ do
                     local realName = string.gsub(cfgName, " %[BROKEN%]", "")
                     local isFav = App.State.favorites[realName] or false
                     local Item = Instance.new("Frame", ConfigList)
-                    Item.Size = UDim2.new(1, -12, 0, 28)
+                    local isNewlyCreatedCfg = (pendingNewConfig and realName == pendingNewConfig and not string.find(cfgName, "%[BROKEN%]"))
+                    if isNewlyCreatedCfg then
+                        pendingNewConfig = nil
+                        Item.Size = UDim2.new(1, -12, 0, 0)
+                        Item.ClipsDescendants = true
+                        Item.BackgroundTransparency = 1
+                        App.Services.TweenService:Create(Item, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                            Size = UDim2.new(1, -12, 0, 28),
+                            BackgroundTransparency = 0
+                        }):Play()
+                    else
+                        Item.Size = UDim2.new(1, -12, 0, 28)
+                    end
                     Item.Position = UDim2.new(0, 6, 0, 0)
                     Item.BackgroundColor3 = App.UI.Theme.PanelBG
                     Instance.new("UICorner", Item).CornerRadius = UDim.new(0, 4)
@@ -6611,11 +7051,41 @@ do
                     SelectBtn.Position = UDim2.new(0, 10, 0, 0)
                     SelectBtn.ZIndex = 1
                     SelectBtn.BackgroundTransparency = 1
+                    SelectBtn.ClipsDescendants = true
+                    SelectBtn.TextTruncate = Enum.TextTruncate.AtEnd
                     SelectBtn.Text = cfgName
                     SelectBtn.TextColor3 = string.find(cfgName, "%[BROKEN%]") and Color3.fromRGB(255, 80, 80) or App.UI.Theme.TextMain
                     SelectBtn.Font = Enum.Font.GothamMedium
                     SelectBtn.TextSize = 12
                     SelectBtn.TextXAlignment = Enum.TextXAlignment.Left
+
+                    if pendingUpdatedConfig and realName == pendingUpdatedConfig and not string.find(cfgName, "%[BROKEN%]") then
+                        pendingUpdatedConfig = nil
+                        SelectBtn.Size = UDim2.new(1, -134, 1, 0)
+                        local SavedLbl = Instance.new("TextLabel", Item)
+                        SavedLbl.Size = UDim2.new(0, 52, 0, 18)
+                        SavedLbl.AnchorPoint = Vector2.new(1, 0.5)
+                        SavedLbl.Position = UDim2.new(1, -78, 0.5, 0)
+                        SavedLbl.BackgroundTransparency = 1
+                        SavedLbl.Text = "Updated"
+                        SavedLbl.TextColor3 = Color3.fromRGB(90, 255, 130)
+                        SavedLbl.Font = Enum.Font.GothamBold
+                        SavedLbl.TextSize = 11
+                        SavedLbl.TextXAlignment = Enum.TextXAlignment.Right
+                        SavedLbl.TextTransparency = 1
+                        SavedLbl.ZIndex = 2
+                        task.spawn(function()
+                            if not SavedLbl or not SavedLbl.Parent then return end
+                            App.Services.TweenService:Create(SavedLbl, TweenInfo.new(0.15, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {TextTransparency = 0}):Play()
+                            task.wait(1.0)
+                            if not SavedLbl or not SavedLbl.Parent then return end
+                            local fadeOut = App.Services.TweenService:Create(SavedLbl, TweenInfo.new(0.35, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {TextTransparency = 1})
+                            fadeOut:Play()
+                            fadeOut.Completed:Wait()
+                            if SavedLbl and SavedLbl.Parent then SavedLbl:Destroy() end
+                            if SelectBtn and SelectBtn.Parent then SelectBtn.Size = UDim2.new(1, -80, 1, 0) end
+                        end)
+                    end
                     
                     local pick = Instance.new("Frame", Item)
                     pick.Name = "pickImage"
@@ -6730,6 +7200,18 @@ do
                             currentConfigName = "default"
                             if ConfigTextBox then ConfigTextBox.Text = "" end
                         end
+                        Item.ClipsDescendants = true
+                        SelectBtn.Active = false
+                        DelBtn.Active = false
+                        EditBtn.Active = false
+                        FavBtn.Active = false
+                        local delTw = App.Services.TweenService:Create(Item, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                            Size = UDim2.new(1, -12, 0, 0),
+                            BackgroundTransparency = 1
+                        })
+                        delTw:Play()
+                        delTw.Completed:Wait()
+                        if Item and Item.Parent then Item:Destroy() end
                         refreshConfigs(true)
                     end)
                 end
@@ -6737,6 +7219,10 @@ do
             isRefreshingConfigs = false
             if not okRef then
                 warn("[config:refresh] " .. tostring(errRef))
+            end
+            if queuedForceRefresh then
+                queuedForceRefresh = false
+                refreshConfigs(true)
             end
         end)
     end
@@ -6747,6 +7233,18 @@ do
         local AccentHeader = Instance.new("Frame", AccentGroup)
         AccentHeader.Size = UDim2.new(1, 0, 0, 34)
         AccentHeader.BackgroundTransparency = 1
+
+        local accentPick = Instance.new("Frame", AccentHeader)
+        accentPick.Name = "pickImage"
+        accentPick.Size = UDim2.new(1, -16, 0, 28)
+        accentPick.Position = UDim2.new(0, 8, 0, 3)
+        accentPick.BackgroundTransparency = 1
+        accentPick.ZIndex = 1
+        Instance.new("UICorner", accentPick).CornerRadius = UDim.new(0, 6)
+        local accentPickStroke = Instance.new("UIStroke", accentPick)
+        accentPickStroke.Color = App.UI.Theme.Accent
+        accentPickStroke.Thickness = 2
+        accentPickStroke.Transparency = 1
 
         local AccentTitle = Instance.new("TextLabel", AccentHeader)
         AccentTitle.Size = UDim2.new(0.45, 0, 1, 0)
@@ -6795,6 +7293,7 @@ do
         SwatchLayout.Padding = UDim.new(0, 6)
 
         local presetAccents = {
+            Color3.fromRGB(255, 255, 255),
             Color3.fromRGB(140, 120, 255),
             Color3.fromRGB(80, 160, 255),
             Color3.fromRGB(60, 225, 225),
@@ -6980,6 +7479,7 @@ do
         end
         
         doLoadConfig()
+        if App.State.shared.refreshConfigs then App.State.shared.refreshConfigs(true) end
         
         while isCurrentGen() do
             task.wait(2.0)
@@ -7062,6 +7562,631 @@ do
     App.State.shared.cTpBlink = App.UI.addGlowAndBlink(App.State.shared.CustomTpBtn, UDim.new(0, 4), false, function() return App.State.shared.customTpState and App.UI.Theme.Accent or App.UI.Theme.OffColor end, function() return App.State.shared.customTpState and Color3.fromRGB(0,0,0) or App.UI.Theme.TextMain end)
     App.State.shared.CustomTpBtn.MouseButton1Click:Connect(function() App.State.shared.cTpBlink(); if App.State.shared.toggleCustomTpRef then App.State.shared.toggleCustomTpRef() end end)
 
+    -- Custom Crosshair (zero-freeze async scan + first-person only + smooth fade)
+    do
+        local CustomAimModal = Instance.new("Frame", App.UI.ScreenGui)
+        CustomAimModal.Name = "CustomAimMenu"
+        CustomAimModal.Size = UDim2.new(0, 320, 0, 226)
+        CustomAimModal.Position = UDim2.new(0.5, 180, 0.5, -113)
+        CustomAimModal.BackgroundColor3 = App.UI.Theme.Background
+        CustomAimModal.BackgroundTransparency = App.UI.Theme.BackgroundTrans
+        CustomAimModal.BorderSizePixel = 0
+        CustomAimModal.ClipsDescendants = true
+        CustomAimModal.Visible = false
+        CustomAimModal.Active = true
+        CustomAimModal.ZIndex = 100
+        Instance.new("UICorner", CustomAimModal).CornerRadius = UDim.new(0, 10)
+        local CAStroke = Instance.new("UIStroke", CustomAimModal)
+        CAStroke.Thickness = 1.5
+        CAStroke.Color = App.UI.Theme.Border
+
+        local CATitle = Instance.new("TextLabel", CustomAimModal)
+        CATitle.Size = UDim2.new(1, -30, 0, 30)
+        CATitle.Position = UDim2.new(0, 12, 0, 0)
+        CATitle.BackgroundTransparency = 1
+        CATitle.Text = "Custom Crosshair"
+        CATitle.TextColor3 = App.UI.Theme.Accent
+        CATitle.Font = Enum.Font.GothamBold
+        CATitle.TextSize = 13
+        CATitle.TextXAlignment = Enum.TextXAlignment.Left
+        CATitle.ZIndex = 101
+
+        local customAimOpen = false
+        local function closeCustomAim()
+            customAimOpen = false
+            local tw = App.Services.TweenService:Create(CustomAimModal, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = UDim2.new(0, 320, 0, 0)})
+            tw:Play()
+            tw.Completed:Connect(function()
+                if not customAimOpen and CustomAimModal and CustomAimModal.Parent then
+                    CustomAimModal.Visible = false
+                end
+            end)
+        end
+
+        local function openCustomAim()
+            customAimOpen = true
+            CustomAimModal.Visible = true
+            CustomAimModal.Size = UDim2.new(0, 320, 0, 0)
+            App.Services.TweenService:Create(CustomAimModal, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = UDim2.new(0, 320, 0, 226)}):Play()
+        end
+
+        local CACloseBtn = Instance.new("TextButton", CustomAimModal)
+        CACloseBtn.Size = UDim2.new(0, 20, 0, 20)
+        CACloseBtn.Position = UDim2.new(1, -25, 0, 5)
+        CACloseBtn.BackgroundTransparency = 1
+        CACloseBtn.Text = "X"
+        CACloseBtn.TextColor3 = Color3.fromRGB(130, 50, 50)
+        CACloseBtn.Font = Enum.Font.GothamBold
+        CACloseBtn.TextSize = 14
+        CACloseBtn.ZIndex = 101
+        CACloseBtn.MouseButton1Click:Connect(closeCustomAim)
+
+        local CADragging, CADragInput, CADragStart, CAStartPos
+        CustomAimModal.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                CADragging = true
+                CADragStart = input.Position
+                CAStartPos = CustomAimModal.Position
+                input.Changed:Connect(function()
+                    if input.UserInputState == Enum.UserInputState.End then CADragging = false end
+                end)
+            end
+        end)
+        CustomAimModal.InputChanged:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseMovement then CADragInput = input end
+        end)
+        table.insert(App.State.scriptConnections, App.Services.UserInputService.InputChanged:Connect(function(input)
+            if input == CADragInput and CADragging then
+                local delta = input.Position - CADragStart
+                CustomAimModal.Position = UDim2.new(CAStartPos.X.Scale, CAStartPos.X.Offset + delta.X, CAStartPos.Y.Scale, CAStartPos.Y.Offset + delta.Y)
+            end
+        end))
+
+        App.UI.Windows.CustomAimModal = CustomAimModal
+        App.State.shared.openCustomAim = openCustomAim
+        App.State.shared.closeCustomAim = closeCustomAim
+        App.State.shared.toggleCustomAim = function()
+            if customAimOpen and CustomAimModal.Visible then
+                closeCustomAim()
+            else
+                openCustomAim()
+            end
+        end
+
+        local newDrawing = (Drawing and Drawing.new) or function(cls) return createDrawing(cls, {}) end
+        local crosshairDrawings = {}
+        local currentAlpha = 0
+        local function clearCrosshair()
+            for _, d in pairs(crosshairDrawings) do
+                pcall(function() d.Visible = false; d:Remove() end)
+            end
+            crosshairDrawings = {}
+        end
+
+        local hiddenCrosshairObjs = {}
+        local hiddenCrosshairGuis = {}
+        local crosshairPropConns = {}
+        local pgDescConn = nil
+        local hasScannedPg = false
+        local isScanningPg = false
+        local mouseIconForcedHidden = false
+        local savedMouseIcon = nil
+        local savedMouseIconEnabled = nil
+
+        local function isOwnOverlay(inst)
+            local cur = inst
+            while cur do
+                local okMarker, marker = pcall(function() return cur:GetAttribute("__PS_AppMarker") end)
+                if okMarker and marker == "WT_PlayerScript" then return true end
+                cur = cur.Parent
+            end
+            return false
+        end
+
+        local function isCrosshairName(name)
+            local low = string.lower(tostring(name or ""))
+            return string.find(low, "crosshair", 1, true) ~= nil
+                or string.find(low, "reticle", 1, true) ~= nil
+                or string.find(low, "aimpoint", 1, true) ~= nil
+                or string.find(low, "centerdot", 1, true) ~= nil
+        end
+
+        local function trackAndHideCrosshairInst(inst)
+            if not inst or isOwnOverlay(inst) then return end
+            if not isCrosshairName(inst.Name) then return end
+            if inst:IsA("ScreenGui") then
+                if hiddenCrosshairGuis[inst] == nil then
+                    hiddenCrosshairGuis[inst] = inst.Enabled
+                    local c = inst:GetPropertyChangedSignal("Enabled"):Connect(function()
+                        if App.State.isScriptActive and isCurrentGen() and App.State.settings.ca_enabled and inst.Enabled then
+                            inst.Enabled = false
+                        end
+                    end)
+                    table.insert(crosshairPropConns, c)
+                end
+                if App.State.settings.ca_enabled and inst.Enabled then
+                    inst.Enabled = false
+                end
+            elseif inst:IsA("GuiObject") then
+                if hiddenCrosshairObjs[inst] == nil then
+                    hiddenCrosshairObjs[inst] = inst.Visible
+                    local c = inst:GetPropertyChangedSignal("Visible"):Connect(function()
+                        if App.State.isScriptActive and isCurrentGen() and App.State.settings.ca_enabled and inst.Visible then
+                            inst.Visible = false
+                        end
+                    end)
+                    table.insert(crosshairPropConns, c)
+                end
+                if App.State.settings.ca_enabled and inst.Visible then
+                    inst.Visible = false
+                end
+            end
+        end
+
+        local function scanPlayerGuiCrosshairsAsync()
+            if hasScannedPg or isScanningPg then return end
+            local pg = App.State.LocalPlayer and App.State.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+            if not pg then return end
+            isScanningPg = true
+            if not pgDescConn then
+                pgDescConn = pg.DescendantAdded:Connect(function(desc)
+                    if not App.State.isScriptActive or not isCurrentGen() then return end
+                    if App.State.settings.ca_enabled then
+                        pcall(trackAndHideCrosshairInst, desc)
+                    end
+                end)
+                table.insert(App.State.scriptConnections, pgDescConn)
+            end
+            task.spawn(function()
+                local statusUI = pg:FindFirstChild("StatusUI")
+                if statusUI then
+                    local ch = statusUI:FindFirstChild("Crosshair", true)
+                    if ch then pcall(trackAndHideCrosshairInst, ch) end
+                end
+                local descs = pg:GetDescendants()
+                for idx, desc in ipairs(descs) do
+                    if not App.State.isScriptActive or not isCurrentGen() or not App.State.settings.ca_enabled then
+                        isScanningPg = false
+                        return
+                    end
+                    pcall(trackAndHideCrosshairInst, desc)
+                    if idx % 150 == 0 then
+                        task.wait()
+                    end
+                end
+                hasScannedPg = true
+                isScanningPg = false
+            end)
+        end
+
+        local function suppressCachedCrosshairs()
+            for obj in pairs(hiddenCrosshairObjs) do
+                if obj and obj.Parent then
+                    if obj.Visible then obj.Visible = false end
+                else
+                    hiddenCrosshairObjs[obj] = nil
+                end
+            end
+            for gui in pairs(hiddenCrosshairGuis) do
+                if gui and gui.Parent then
+                    if gui.Enabled then gui.Enabled = false end
+                else
+                    hiddenCrosshairGuis[gui] = nil
+                end
+            end
+        end
+
+        local function restoreInGameCrosshair()
+            hasScannedPg = false
+            isScanningPg = false
+            for _, c in ipairs(crosshairPropConns) do
+                pcall(function() c:Disconnect() end)
+            end
+            crosshairPropConns = {}
+            for obj, origVis in pairs(hiddenCrosshairObjs) do
+                pcall(function()
+                    if obj and obj.Parent then obj.Visible = origVis end
+                end)
+            end
+            hiddenCrosshairObjs = {}
+            for gui, origEn in pairs(hiddenCrosshairGuis) do
+                pcall(function()
+                    if gui and gui.Parent then gui.Enabled = origEn end
+                end)
+            end
+            hiddenCrosshairGuis = {}
+            if mouseIconForcedHidden then
+                mouseIconForcedHidden = false
+                pcall(function()
+                    local restoreEnabled = savedMouseIconEnabled
+                    if restoreEnabled == nil then restoreEnabled = true end
+                    App.Services.UserInputService.MouseIconEnabled = restoreEnabled
+                end)
+                savedMouseIconEnabled = nil
+                if savedMouseIcon ~= nil then
+                    pcall(function()
+                        local m = App.State.LocalPlayer and App.State.LocalPlayer:GetMouse()
+                        if m then m.Icon = savedMouseIcon end
+                    end)
+                    savedMouseIcon = nil
+                end
+            end
+        end
+
+        local lastViewportSize = nil
+        local function rebuildCrosshairDrawings()
+            clearCrosshair()
+            if not App.State.settings.ca_enabled then
+                currentAlpha = 0
+                restoreInGameCrosshair()
+                return
+            end
+            scanPlayerGuiCrosshairsAsync()
+            local cam = App.State.Camera or workspace.CurrentCamera
+            if not cam then return end
+            lastViewportSize = cam.ViewportSize
+            local center = Vector2.new(lastViewportSize.X / 2, lastViewportSize.Y / 2)
+            local color = Color3.fromRGB(App.State.settings.ca_colorR, App.State.settings.ca_colorG, App.State.settings.ca_colorB)
+            local visNow = (currentAlpha >= 0.01)
+
+            local function addLine(from, to, th)
+                local l = newDrawing("Line")
+                l.From = center + from; l.To = center + to
+                l.Color = color; l.Thickness = th; l.Transparency = currentAlpha; l.Visible = visNow
+                table.insert(crosshairDrawings, l)
+            end
+
+            local s = App.State.settings.ca_size
+            local t = App.State.settings.ca_type
+            if t == "Dot" then
+                local dot = newDrawing("Circle")
+                dot.Position = center; dot.Radius = s / 3; dot.Color = color
+                dot.Filled = true; dot.Transparency = currentAlpha; dot.Visible = visNow
+                table.insert(crosshairDrawings, dot)
+            elseif t == "— · —" then
+                local dot = newDrawing("Circle")
+                dot.Position = center; dot.Radius = s / 5; dot.Color = color
+                dot.Filled = true; dot.Transparency = currentAlpha; dot.Visible = visNow
+                table.insert(crosshairDrawings, dot)
+                addLine(Vector2.new(-s * 1.5, 0), Vector2.new(-s * 0.5, 0), 2)
+                addLine(Vector2.new(s * 0.5, 0), Vector2.new(s * 1.5, 0), 2)
+            elseif t == "Cross" then
+                addLine(Vector2.new(-s, 0), Vector2.new(s, 0), 2)
+                addLine(Vector2.new(0, -s), Vector2.new(0, s), 2)
+            elseif t == "Gap Cross" then
+                addLine(Vector2.new(-s * 1.2, 0), Vector2.new(-s * 0.4, 0), 2)
+                addLine(Vector2.new(s * 0.4, 0), Vector2.new(s * 1.2, 0), 2)
+                addLine(Vector2.new(0, -s * 1.2), Vector2.new(0, -s * 0.4), 2)
+                addLine(Vector2.new(0, s * 0.4), Vector2.new(0, s * 1.2), 2)
+            elseif t == "X" then
+                addLine(Vector2.new(-s * 0.8, -s * 0.8), Vector2.new(s * 0.8, s * 0.8), 2)
+                addLine(Vector2.new(-s * 0.8, s * 0.8), Vector2.new(s * 0.8, -s * 0.8), 2)
+            elseif t == "Square" then
+                local sq = newDrawing("Square")
+                sq.Size = Vector2.new(s * 1.2, s * 1.2)
+                sq.Position = center - Vector2.new(s * 0.6, s * 0.6)
+                sq.Color = color; sq.Thickness = 2
+                sq.Filled = false; sq.Transparency = currentAlpha; sq.Visible = visNow
+                table.insert(crosshairDrawings, sq)
+            elseif t == "Circle" then
+                local circ = newDrawing("Circle")
+                circ.Position = center; circ.Radius = s * 0.8; circ.Color = color
+                circ.Thickness = 2; circ.Filled = false; circ.Transparency = currentAlpha; circ.Visible = visNow
+                table.insert(crosshairDrawings, circ)
+            end
+        end
+
+        local function updateCrosshairColorsOnly()
+            local color = Color3.fromRGB(App.State.settings.ca_colorR, App.State.settings.ca_colorG, App.State.settings.ca_colorB)
+            for _, d in pairs(crosshairDrawings) do
+                pcall(function() d.Color = color end)
+            end
+        end
+
+        local caBindId = "CustomCrosshair_" .. App.Services.HttpService:GenerateGUID(false)
+        local caConn = {}
+        function caConn:Disconnect()
+            pcall(function() App.Services.RunService:UnbindFromRenderStep(caBindId) end)
+            clearCrosshair()
+            restoreInGameCrosshair()
+        end
+        table.insert(App.State.scriptConnections, caConn)
+
+        App.Services.RunService:BindToRenderStep(caBindId, Enum.RenderPriority.Last.Value + 50, function(dt)
+            if not App.State.isScriptActive or not isCurrentGen() then return end
+            if App.State.settings.ca_enabled then
+                local cam = App.State.Camera or workspace.CurrentCamera
+                if cam and (not lastViewportSize or cam.ViewportSize ~= lastViewportSize) then
+                    rebuildCrosshairDrawings()
+                end
+                local isFirstPerson = false
+                if cam then
+                    local camDist = (cam.CFrame.Position - cam.Focus.Position).Magnitude
+                    local lockFirst = App.State.LocalPlayer and App.State.LocalPlayer.CameraMode == Enum.CameraMode.LockFirstPerson
+                    local mouseLocked = App.Services.UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
+                    isFirstPerson = lockFirst or (camDist <= 0.65) or (camDist <= 0.85 and mouseLocked)
+                end
+                -- In a vehicle, never draw the custom reticle, even if the camera is in first person.
+                local isInVehicle = false
+                pcall(function()
+                    local character = App.State.LocalPlayer and App.State.LocalPlayer.Character
+                    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+                    local seat = humanoid and humanoid.SeatPart
+                    isInVehicle = seat ~= nil and (seat:IsA("VehicleSeat") or seat:IsA("Seat"))
+                end)
+                local showCustomCrosshair = isFirstPerson and not isInVehicle
+                local targetAlpha = showCustomCrosshair and 1 or 0
+                local fadeSpeed = (targetAlpha > currentAlpha) and 8 or 14
+                currentAlpha = currentAlpha + (targetAlpha - currentAlpha) * math.min(1, (dt or 0.016) * fadeSpeed)
+                if currentAlpha < 0.01 and targetAlpha == 0 then
+                    currentAlpha = 0
+                    for _, d in pairs(crosshairDrawings) do
+                        pcall(function() d.Visible = false end)
+                    end
+                else
+                    for _, d in pairs(crosshairDrawings) do
+                        pcall(function()
+                            d.Visible = true
+                            d.Transparency = currentAlpha
+                        end)
+                    end
+                end
+                pcall(suppressCachedCrosshairs)
+                local menuOpen = App.UI.Frame and App.UI.Frame.Visible
+                -- Keep the system cursor hidden while seated, including when zoomed out.
+                -- Outside vehicles, retain the original first-person-only cursor behavior.
+                local shouldHideMouseIcon = isInVehicle or (isFirstPerson and not menuOpen)
+                if shouldHideMouseIcon then
+                    if not mouseIconForcedHidden then
+                        pcall(function() savedMouseIconEnabled = App.Services.UserInputService.MouseIconEnabled end)
+                    end
+                    mouseIconForcedHidden = true
+                    pcall(function()
+                        App.Services.UserInputService.MouseIconEnabled = false
+                        local m = App.State.LocalPlayer and App.State.LocalPlayer:GetMouse()
+                        if m and m.Icon ~= "" then
+                            if savedMouseIcon == nil then savedMouseIcon = m.Icon end
+                            m.Icon = ""
+                        end
+                    end)
+                elseif mouseIconForcedHidden then
+                    mouseIconForcedHidden = false
+                    pcall(function()
+                        local restoreEnabled = savedMouseIconEnabled
+                        if restoreEnabled == nil then restoreEnabled = true end
+                        App.Services.UserInputService.MouseIconEnabled = restoreEnabled
+                    end)
+                    savedMouseIconEnabled = nil
+                    if savedMouseIcon ~= nil then
+                        pcall(function()
+                            local m = App.State.LocalPlayer and App.State.LocalPlayer:GetMouse()
+                            if m then m.Icon = savedMouseIcon end
+                        end)
+                        savedMouseIcon = nil
+                    end
+                end
+            else
+                currentAlpha = 0
+                if next(hiddenCrosshairObjs) ~= nil or next(hiddenCrosshairGuis) ~= nil or mouseIconForcedHidden then
+                    pcall(restoreInGameCrosshair)
+                end
+            end
+        end)
+
+        local CAContainer = Instance.new("Frame", CustomAimModal)
+        CAContainer.Size = UDim2.new(1, -24, 1, -40)
+        CAContainer.Position = UDim2.new(0, 12, 0, 32)
+        CAContainer.BackgroundTransparency = 1
+        CAContainer.ZIndex = 101
+
+        local CALayout = Instance.new("UIListLayout", CAContainer)
+        CALayout.Padding = UDim.new(0, 8)
+        CALayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+        local ToggleCA = Instance.new("TextButton", CAContainer)
+        ToggleCA.Size = UDim2.new(1, 0, 0, 30)
+        ToggleCA.BackgroundColor3 = App.UI.Theme.OffColor
+        ToggleCA.Text = "Enable Custom Crosshair: OFF"
+        ToggleCA.TextColor3 = App.UI.Theme.TextMain
+        ToggleCA.Font = Enum.Font.GothamMedium
+        ToggleCA.TextSize = 12
+        ToggleCA.ZIndex = 101
+        Instance.new("UICorner", ToggleCA).CornerRadius = UDim.new(0, 4)
+        Instance.new("UIStroke", ToggleCA).Color = App.UI.Theme.Border
+
+        App.State.uiUpdaters.ca_enabled = function(state)
+            App.State.settings.ca_enabled = state
+            ToggleCA.Text = "Enable Custom Crosshair: " .. (state and "ON" or "OFF")
+            ToggleCA.BackgroundColor3 = state and App.UI.Theme.Accent or App.UI.Theme.OffColor
+            ToggleCA.TextColor3 = state and Color3.fromRGB(0, 0, 0) or App.UI.Theme.TextMain
+            rebuildCrosshairDrawings()
+        end
+
+        ToggleCA.MouseButton1Click:Connect(function()
+            App.State.uiUpdaters.ca_enabled(not App.State.settings.ca_enabled)
+        end)
+
+        local SizeContainer = Instance.new("Frame", CAContainer)
+        SizeContainer.Size = UDim2.new(1, 0, 0, 30)
+        SizeContainer.BackgroundTransparency = 1
+        SizeContainer.ZIndex = 101
+
+        local SizeLbl = Instance.new("TextLabel", SizeContainer)
+        SizeLbl.Size = UDim2.new(0.5, 0, 1, 0)
+        SizeLbl.BackgroundTransparency = 1
+        SizeLbl.Text = "Size: " .. App.State.settings.ca_size
+        SizeLbl.TextColor3 = App.UI.Theme.TextMain
+        SizeLbl.Font = Enum.Font.GothamMedium
+        SizeLbl.TextSize = 12
+        SizeLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+        local SizeSliderBG = Instance.new("TextButton", SizeContainer)
+        SizeSliderBG.Size = UDim2.new(0.5, 0, 0, 6)
+        SizeSliderBG.AnchorPoint = Vector2.new(1, 0.5)
+        SizeSliderBG.Position = UDim2.new(1, 0, 0.5, 0)
+        SizeSliderBG.BackgroundColor3 = App.UI.Theme.OffColor
+        SizeSliderBG.Text = ""
+        SizeSliderBG.AutoButtonColor = false
+        Instance.new("UICorner", SizeSliderBG).CornerRadius = UDim.new(1, 0)
+
+        local SizeFill = Instance.new("Frame", SizeSliderBG)
+        SizeFill.Size = UDim2.new((App.State.settings.ca_size - 2) / 38, 0, 1, 0)
+        SizeFill.BackgroundColor3 = App.UI.Theme.Accent
+        Instance.new("UICorner", SizeFill).CornerRadius = UDim.new(1, 0)
+
+        local SizeThumb = Instance.new("Frame", SizeFill)
+        SizeThumb.Size = UDim2.new(0, 10, 0, 10)
+        SizeThumb.AnchorPoint = Vector2.new(0.5, 0.5)
+        SizeThumb.Position = UDim2.new(1, 0, 0.5, 0)
+        SizeThumb.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        Instance.new("UICorner", SizeThumb).CornerRadius = UDim.new(1, 0)
+
+        App.State.uiUpdaters.ca_size = function(val)
+            val = math.clamp(math.floor(tonumber(val) or 10), 2, 40)
+            App.State.settings.ca_size = val
+            SizeLbl.Text = "Size: " .. val
+            App.Services.TweenService:Create(SizeFill, TweenInfo.new(0.1), {Size = UDim2.new((val - 2) / 38, 0, 1, 0)}):Play()
+            if App.State.settings.ca_enabled then
+                rebuildCrosshairDrawings()
+            end
+        end
+
+        local sizeDragging = false
+        local function updateSize(input)
+            local rawPos = math.clamp((input.Position.X - SizeSliderBG.AbsolutePosition.X) / SizeSliderBG.AbsoluteSize.X, 0, 1)
+            local val = math.floor(2 + (rawPos * 38))
+            if val ~= App.State.settings.ca_size then
+                App.State.uiUpdaters.ca_size(val)
+            end
+        end
+
+        SizeSliderBG.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 then sizeDragging = true; updateSize(input) end
+        end)
+        table.insert(App.State.scriptConnections, App.Services.UserInputService.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 then sizeDragging = false end
+        end))
+        table.insert(App.State.scriptConnections, App.Services.UserInputService.InputChanged:Connect(function(input)
+            if sizeDragging and input.UserInputType == Enum.UserInputType.MouseMovement then updateSize(input) end
+        end))
+
+        local TypeScroll = Instance.new("ScrollingFrame", CAContainer)
+        TypeScroll.Size = UDim2.new(1, 0, 0, 40)
+        TypeScroll.BackgroundTransparency = 1
+        TypeScroll.ScrollBarThickness = 2
+        TypeScroll.ZIndex = 101
+        local TLayout = Instance.new("UIListLayout", TypeScroll)
+        TLayout.FillDirection = Enum.FillDirection.Horizontal
+        TLayout.Padding = UDim.new(0, 5)
+        TLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+            TypeScroll.CanvasSize = UDim2.new(0, TLayout.AbsoluteContentSize.X + 10, 0, 0)
+        end)
+
+        local types = {"Dot", "— · —", "Cross", "Gap Cross", "X", "Square", "Circle"}
+        App.State.uiUpdaters.ca_type = function(val)
+            App.State.settings.ca_type = val
+            for _, ch in ipairs(TypeScroll:GetChildren()) do
+                if ch:IsA("TextButton") then
+                    ch.BackgroundColor3 = (ch.Text == val) and App.UI.Theme.Accent or App.UI.Theme.OffColor
+                    ch.TextColor3 = (ch.Text == val) and Color3.new(0, 0, 0) or App.UI.Theme.TextMain
+                end
+            end
+            if App.State.settings.ca_enabled then
+                rebuildCrosshairDrawings()
+            end
+        end
+
+        for _, t in ipairs(types) do
+            local b = Instance.new("TextButton", TypeScroll)
+            b.Size = UDim2.new(0, 75, 0, 30)
+            b.BackgroundColor3 = (App.State.settings.ca_type == t) and App.UI.Theme.Accent or App.UI.Theme.OffColor
+            b.TextColor3 = (App.State.settings.ca_type == t) and Color3.new(0, 0, 0) or App.UI.Theme.TextMain
+            b.Text = t
+            b.Font = Enum.Font.GothamMedium
+            b.TextSize = 12
+            b.ZIndex = 101
+            Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
+
+            local pick = Instance.new("Frame", b)
+            pick.Size = UDim2.new(1, 4, 1, 4)
+            pick.Position = UDim2.new(0, -2, 0, -2)
+            pick.BackgroundTransparency = 1
+            pick.ZIndex = 100
+            Instance.new("UICorner", pick).CornerRadius = UDim.new(0, 4)
+            local pickStroke = Instance.new("UIStroke", pick)
+            pickStroke.Color = App.UI.Theme.Accent
+            pickStroke.Thickness = 2
+            pickStroke.Transparency = 1
+
+            b.MouseEnter:Connect(function() App.Services.TweenService:Create(pickStroke, TweenInfo.new(0.2), {Transparency = 0.3}):Play() end)
+            b.MouseLeave:Connect(function() App.Services.TweenService:Create(pickStroke, TweenInfo.new(0.2), {Transparency = 1}):Play() end)
+            b.MouseButton1Click:Connect(function() App.State.uiUpdaters.ca_type(t) end)
+        end
+
+        local ColorsLbl = Instance.new("TextLabel", CAContainer)
+        ColorsLbl.Size = UDim2.new(1, 0, 0, 20)
+        ColorsLbl.BackgroundTransparency = 1
+        ColorsLbl.Text = "Crosshair Color:"
+        ColorsLbl.TextColor3 = App.UI.Theme.TextMain
+        ColorsLbl.Font = Enum.Font.GothamMedium
+        ColorsLbl.TextSize = 12
+        ColorsLbl.TextXAlignment = Enum.TextXAlignment.Left
+        ColorsLbl.ZIndex = 101
+
+        local ColorGrid = Instance.new("Frame", CAContainer)
+        ColorGrid.Size = UDim2.new(1, 0, 0, 32)
+        ColorGrid.BackgroundTransparency = 1
+        ColorGrid.ZIndex = 101
+        local CGridLayout = Instance.new("UIGridLayout", ColorGrid)
+        CGridLayout.CellSize = UDim2.new(0, 30, 0, 30)
+        CGridLayout.CellPadding = UDim2.new(0, 8, 0, 8)
+
+        local predefinedColors = {
+            Color3.fromRGB(255, 255, 255), Color3.fromRGB(255, 50, 50), Color3.fromRGB(50, 255, 50), Color3.fromRGB(50, 50, 255),
+            Color3.fromRGB(255, 255, 50), Color3.fromRGB(50, 255, 255), Color3.fromRGB(255, 50, 255), Color3.fromRGB(0, 0, 0)
+        }
+
+        local function refreshColorGrid()
+            local c = Color3.fromRGB(App.State.settings.ca_colorR, App.State.settings.ca_colorG, App.State.settings.ca_colorB)
+            for _, child in ipairs(ColorGrid:GetChildren()) do
+                if child:IsA("TextButton") then
+                    local s = child:FindFirstChildOfClass("UIStroke")
+                    if s then s.Transparency = (child.BackgroundColor3 == c) and 0 or 0.8 end
+                end
+            end
+            updateCrosshairColorsOnly()
+        end
+
+        App.State.uiUpdaters.ca_colorR = function(val) App.State.settings.ca_colorR = val; refreshColorGrid() end
+        App.State.uiUpdaters.ca_colorG = function(val) App.State.settings.ca_colorG = val; refreshColorGrid() end
+        App.State.uiUpdaters.ca_colorB = function(val) App.State.settings.ca_colorB = val; refreshColorGrid() end
+
+        for _, c in ipairs(predefinedColors) do
+            local cb = Instance.new("TextButton", ColorGrid)
+            cb.Text = ""
+            cb.BackgroundColor3 = c
+            cb.ZIndex = 101
+            Instance.new("UICorner", cb).CornerRadius = UDim.new(1, 0)
+
+            local cStroke = Instance.new("UIStroke", cb)
+            cStroke.Color = Color3.fromRGB(200, 200, 200)
+            cStroke.Thickness = 2
+
+            local curC = Color3.fromRGB(App.State.settings.ca_colorR, App.State.settings.ca_colorG, App.State.settings.ca_colorB)
+            cStroke.Transparency = (curC == c) and 0 or 0.8
+
+            cb.MouseButton1Click:Connect(function()
+                local r, g, b = math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5)
+                App.State.settings.ca_colorR = r
+                App.State.settings.ca_colorG = g
+                App.State.settings.ca_colorB = b
+                refreshColorGrid()
+            end)
+        end
+
+
+    end
+
     -- App: App.UI.FlyContainer
     g = App.UI.Factories.createGroup(App.UI.Pages.PlayerLeft)
     App.UI.FlyContainer = App.UI.Factories.createToggle("Fly", g, "fly")
@@ -7080,19 +8205,15 @@ do
     end)
     App.UI.Factories.createSlider("Walkspeed Value", g, 16, 1000, App.State.settings.walkspeedValue, 1, "walkspeedValue")
     
+    local FovGroup = App.UI.Factories.createGroup(App.UI.Pages.PlayerLeft)
     local fovAnimEnd = 0
-    local FovContainer = App.UI.Factories.createToggle("Custom FOV", g, "customFovToggle", function(state)
+    App.UI.Factories.createToggle("Custom FOV", FovGroup, "customFovToggle", function(state)
         fovAnimEnd = tick() + 1
     end)
-    App.UI.Factories.createSlider("FOV Value", g, 5, 120, App.State.settings.customFovValue, 1, "customFovValue", function(val) fovAnimEnd = tick() + 1 end)
-    
+    App.UI.Factories.createSlider("FOV Value", FovGroup, 5, 120, App.State.settings.customFovValue, 1, "customFovValue", function(val) fovAnimEnd = tick() + 1 end)
+    App.UI.Factories.createToggle("Disable Gun Zoom", FovGroup, "disableGunZoom")
+    App.UI.Factories.createToggle("Disable Vehicle Zoom", FovGroup, "disableVehicleZoom")
 
-    App.UI.Factories.createInfoModal({
-        container = FovContainer,
-        text = "Disables all zooms (in vehicles too)",
-        width = 260,
-        height = 100
-    })
     local fovUpdateId = "FovUpdate_" .. App.Services.HttpService:GenerateGUID(false)
     App.Features.fovUpdateId = fovUpdateId
     local fovConn = {}
@@ -7105,7 +8226,43 @@ do
         local ok, alive = pcall(function() return c:IsA("Camera") and c.Parent ~= nil end)
         return ok and alive
     end
-    App.Services.RunService:BindToRenderStep(fovUpdateId, Enum.RenderPriority.Camera.Value, function()
+    local wasNativeFovControl = false
+    local previousFovContext = "normal"
+    local lastScriptFov = nil
+    local lastSeatPart = nil
+    local seatTransitionUntil = 0
+    local wasCharacterUnavailable = false
+    -- Independent zoom blockers: these remain active even when Custom FOV is disabled.
+    local zoomBlockerCamera = nil
+    local zoomBlockerContext = "normal"
+    local zoomBlockerBaseFov = nil
+    local lastStableCamera = nil
+    local lastStableFov = nil
+    local function bindWeaponContainer(container)
+        if not container then return end
+        table.insert(App.State.scriptConnections, container.ChildAdded:Connect(function(child)
+            if child:IsA("Tool") then App.Features.refreshWeaponTools() end
+        end))
+        table.insert(App.State.scriptConnections, container.ChildRemoved:Connect(function(child)
+            if child:IsA("Tool") then App.Features.refreshWeaponTools() end
+        end))
+    end
+    local function bindWeaponCharacter(character)
+        bindWeaponContainer(character)
+        App.Features.refreshWeaponTools()
+    end
+    local currentBackpack = App.State.LocalPlayer and App.State.LocalPlayer:FindFirstChildOfClass("Backpack")
+    bindWeaponContainer(currentBackpack)
+    if App.State.LocalPlayer then
+        bindWeaponCharacter(App.State.LocalPlayer.Character)
+        table.insert(App.State.scriptConnections, App.State.LocalPlayer.CharacterAdded:Connect(bindWeaponCharacter))
+        table.insert(App.State.scriptConnections, App.State.LocalPlayer.ChildAdded:Connect(function(child)
+            if child:IsA("Backpack") then bindWeaponContainer(child); App.Features.refreshWeaponTools() end
+        end))
+    end
+    App.Features.refreshWeaponTools()
+    -- Apply FOV after the game's camera controller has completed for this frame.
+    App.Services.RunService:BindToRenderStep(fovUpdateId, Enum.RenderPriority.Last.Value + 50, function()
         if not App.State.isScriptActive then return end
         local cam = workspace.CurrentCamera
         if isCameraAlive(cam) then
@@ -7116,6 +8273,116 @@ do
 
         local fr = App.State.fovRestore
         if not fr then return end
+        -- Pause all FOV ownership (including restore) while dead or between characters.
+        -- The game owns the death/spectator camera and may frame the killer with its own FOV.
+        local char = App.State.LocalPlayer and App.State.LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local humanoidAlive = hum ~= nil and hum.Health > 0
+        if humanoidAlive then
+            local stateOk, humanoidState = pcall(function() return hum:GetState() end)
+            if stateOk and humanoidState == Enum.HumanoidStateType.Dead then
+                humanoidAlive = false
+            end
+        end
+        if not humanoidAlive then
+            wasCharacterUnavailable = true
+            wasNativeFovControl = false
+            previousFovContext = "normal"
+            lastScriptFov = nil
+            zoomBlockerCamera = nil
+            zoomBlockerContext = "normal"
+            zoomBlockerBaseFov = nil
+            lastStableCamera = nil
+            lastStableFov = nil
+            return
+        elseif wasCharacterUnavailable then
+            -- Resume cleanly after respawn; do not interpret death-camera FOV as zoom.
+            wasCharacterUnavailable = false
+            wasNativeFovControl = false
+            previousFovContext = "normal"
+            lastScriptFov = nil
+            lastSeatPart = hum.SeatPart
+            seatTransitionUntil = tick() + 0.5
+            zoomBlockerCamera = nil
+            zoomBlockerContext = "normal"
+            zoomBlockerBaseFov = nil
+            lastStableCamera = nil
+            lastStableFov = nil
+            fovAnimEnd = 0
+        end
+
+        -- When Custom FOV is OFF, Disable Gun/Vehicle Zoom still blocks the game's
+        -- native zoom while preserving the camera's normal FOV. Keep a stable baseline
+        -- from frames outside zoom contexts so enabling a blocker never adopts the
+        -- already-zoomed value as its baseline.
+        if not App.State.settings.customFovToggle and not fr.fovWasCustom and isCameraAlive(cam) then
+            local seatPartForBlocker = hum and hum.SeatPart or nil
+            local inVehicleForBlocker = seatPartForBlocker ~= nil
+            local holdingWeaponForBlocker = App.Features.isWeaponEquipped()
+            local blockVehicleZoom = inVehicleForBlocker and App.State.settings.disableVehicleZoom
+            local blockGunZoom = holdingWeaponForBlocker and App.State.settings.disableGunZoom
+            -- Track the actual context even while its blocker is off, so the normal
+            -- pre-zoom FOV remains available if the user enables the toggle mid-aim.
+            local blockerContext = inVehicleForBlocker and "vehicle" or (holdingWeaponForBlocker and "weapon" or "normal")
+            local shouldBlockNativeZoom = blockVehicleZoom or blockGunZoom
+
+            if zoomBlockerCamera ~= cam then
+                zoomBlockerCamera = cam
+                zoomBlockerContext = "normal"
+                zoomBlockerBaseFov = nil
+                lastStableCamera = cam
+                lastStableFov = cam.FieldOfView
+            end
+
+            local blockerNow = tick()
+            if seatPartForBlocker ~= lastSeatPart then
+                lastSeatPart = seatPartForBlocker
+                seatTransitionUntil = blockerNow + 0.85
+            end
+
+            if blockerContext == "normal" then
+                -- Refresh baseline only when neither relevant native zoom context is active.
+                lastStableCamera = cam
+                lastStableFov = cam.FieldOfView
+                zoomBlockerBaseFov = nil
+                zoomBlockerContext = "normal"
+            else
+                if blockerContext ~= zoomBlockerContext or zoomBlockerBaseFov == nil then
+                    local baseline = nil
+                    if lastStableCamera == cam and tonumber(lastStableFov) and lastStableFov >= 65 then
+                        baseline = lastStableFov
+                    elseif fr.baseFov ~= nil then
+                        baseline = fr.baseFov
+                    else
+                        baseline = 70
+                    end
+                    -- Vehicle entry can legitimately reset the camera to 70; use that
+                    -- neutral transition value rather than a stale pre-seat zoom value.
+                    if blockerContext == "vehicle" and blockerNow < seatTransitionUntil then
+                        baseline = cam.FieldOfView
+                    end
+                    zoomBlockerBaseFov = math.clamp(tonumber(baseline) or 70, 5, 120)
+                    zoomBlockerContext = blockerContext
+                end
+
+                local baseline = zoomBlockerBaseFov or 70
+                local currentFov = cam.FieldOfView
+                -- Native aiming/vehicle zoom reduces FOV. Restore only that reduction;
+                -- do not force a hard-coded 70 or interfere with non-zoom camera changes.
+                if shouldBlockNativeZoom and blockerNow >= seatTransitionUntil and currentFov < baseline - 1.5 then
+                    cam.FieldOfView = baseline
+                end
+            end
+        else
+            zoomBlockerCamera = nil
+            zoomBlockerContext = "normal"
+            zoomBlockerBaseFov = nil
+            if isCameraAlive(cam) and not App.State.settings.customFovToggle and not fr.fovWasCustom then
+                lastStableCamera = cam
+                lastStableFov = cam.FieldOfView
+            end
+        end
+
         if App.State.settings.customFovToggle then
             if not isCameraAlive(cam) then return end
             if not fr.fovWasCustom then
@@ -7123,21 +8390,89 @@ do
                 fr.baseFov = cam.FieldOfView
                 fr.restored = false
                 fr.fovWasCustom = true
+                wasNativeFovControl = false
+                previousFovContext = "normal"
+                lastScriptFov = nil
+                fovAnimEnd = tick() + 0.25
             elseif fr.camera ~= cam then
-                if fr.camera and not fr.restored and fr.baseFov ~= nil and isCameraAlive(fr.camera) then
-                    pcall(function() fr.camera.FieldOfView = fr.baseFov end)
-                end
                 fr.camera = cam
                 fr.baseFov = cam.FieldOfView
                 fr.restored = false
+                wasNativeFovControl = false
+                previousFovContext = "normal"
+                lastScriptFov = nil
+                fovAnimEnd = tick() + 0.25
             end
-            local targetFov = App.State.settings.customFovValue or 70
-            if tick() < fovAnimEnd then
-                cam.FieldOfView = cam.FieldOfView + (targetFov - cam.FieldOfView) * 0.1
+
+            local seatPart = hum and hum.SeatPart or nil
+            local inVehicle = seatPart ~= nil
+            local holdingWeapon = App.Features.isWeaponEquipped()
+            local targetFov = math.clamp(tonumber(App.State.settings.customFovValue) or 70, 5, 120)
+            local curFov = cam.FieldOfView
+            local now = tick()
+
+            -- Vehicle enter/exit often forces the camera to 70. Treat the seat change
+            -- as a camera-mode transition, not as player aiming/zooming.
+            if seatPart ~= lastSeatPart then
+                lastSeatPart = seatPart
+                seatTransitionUntil = now + 0.85
+                wasNativeFovControl = false
+                previousFovContext = "normal"
+                lastScriptFov = nil
+                fovAnimEnd = 0
+            end
+            local inSeatTransition = now < seatTransitionUntil
+
+            local canVehicleZoom = inVehicle and not App.State.settings.disableVehicleZoom
+            local canGunZoom = holdingWeapon and not App.State.settings.disableGunZoom
+            -- 70 is the game's neutral/reset FOV. Only values clearly below both
+            -- neutral FOV and the configured FOV can represent a genuine zoom-in.
+            local zoomThreshold = math.min(targetFov, 70) - 3
+            local gameIsActuallyZooming = not inSeatTransition and curFov < zoomThreshold
+            local nativeVehicleZoom = canVehicleZoom and gameIsActuallyZooming
+            local nativeGunZoom = not nativeVehicleZoom and canGunZoom and gameIsActuallyZooming
+            local nativeControl = nativeVehicleZoom or nativeGunZoom
+            local context = nativeVehicleZoom and "vehicle_zoom" or (nativeGunZoom and "weapon_zoom" or "normal")
+
+            -- Let the game own FOV only during an actual zoom-in, not merely because
+            -- the player is seated or holding a tool. Vehicle enter/exit resets to 70.
+            if context ~= previousFovContext then
+                if wasNativeFovControl and not nativeControl then
+                    -- The game has just returned camera control. Start recovery from its current FOV.
+                    fovAnimEnd = now + 0.32
+                    lastScriptFov = cam.FieldOfView
+                elseif nativeControl then
+                    fovAnimEnd = 0
+                    lastScriptFov = nil
+                end
+                previousFovContext = context
+            end
+
+            if nativeControl then
+                wasNativeFovControl = true
+                lastScriptFov = nil
+                return
+            end
+
+            wasNativeFovControl = false
+
+            -- While zoom is disabled or no real zoom is active, force the configured value every frame. This prevents
+            -- the game's temporary zoom FOV from feeding unstable projections into ESP.
+            -- Animation is reserved for intentional setting/context changes, not zoom attempts.
+            local shouldAnimate = not inSeatTransition and now < fovAnimEnd and lastScriptFov ~= nil
+            if shouldAnimate and math.abs(targetFov - curFov) >= 0.15 then
+                local alpha = 0.16
+                local nextFov = curFov + (targetFov - curFov) * alpha
+                cam.FieldOfView = nextFov
+                lastScriptFov = nextFov
             else
                 cam.FieldOfView = targetFov
+                lastScriptFov = targetFov
             end
         elseif fr.fovWasCustom then
+            wasNativeFovControl = false
+            previousFovContext = "normal"
+            lastScriptFov = nil
             if fr.restored or fr.baseFov == nil then
                 fr.fovWasCustom = false
                 return
@@ -7416,6 +8751,11 @@ do
     App.UI.Factories.createToggle("Team Check", g, "teamCheck")
     App.UI.Factories.createSlider("ESP Max Distance", g, 100, 5000, App.State.settings.espMaxDist, 50, "espMaxDist")
     end
+
+    local CAGroup = App.UI.Factories.createGroup(App.UI.Pages.VisualsRight)
+    App.UI.Factories.createActionButton("Custom Crosshair", CAGroup, function()
+        if App.State.shared.toggleCustomAim then App.State.shared.toggleCustomAim() end
+    end)
 end
 
 
@@ -7438,6 +8778,17 @@ do
     DropContainer.Size = UDim2.new(1, 0, 0, closedH)
     DropContainer.BackgroundTransparency = 1
     DropContainer.ClipsDescendants = true
+    local dropPick = Instance.new("Frame", DropContainer)
+    dropPick.Name = "pickImage"
+    dropPick.Size = UDim2.new(1, -18, 0, 28)
+    dropPick.Position = UDim2.new(0, 9, 0, 1)
+    dropPick.BackgroundTransparency = 1
+    dropPick.ZIndex = 1
+    Instance.new("UICorner", dropPick).CornerRadius = UDim.new(0, 4)
+    local dropPickStroke = Instance.new("UIStroke", dropPick)
+    dropPickStroke.Color = App.UI.Theme.Accent
+    dropPickStroke.Thickness = 2
+    dropPickStroke.Transparency = 1
 
     local HeaderBtn = Instance.new("TextButton", DropContainer)
     HeaderBtn.Size = UDim2.new(1, -24, 0, 26)
@@ -7526,6 +8877,17 @@ do
         RowBtn.Text = ""
         RowBtn.AutoButtonColor = false
         RowBtn:SetAttribute("IgnoreAccentSwap", true)
+        local rowPick = Instance.new("Frame", RowBtn)
+        rowPick.Name = "pickImage"
+        rowPick.Size = UDim2.new(1, 2, 1, 2)
+        rowPick.Position = UDim2.new(0, -1, 0, -1)
+        rowPick.BackgroundTransparency = 1
+        rowPick.ZIndex = 1
+        Instance.new("UICorner", rowPick).CornerRadius = UDim.new(0, 4)
+        local rowPickStroke = Instance.new("UIStroke", rowPick)
+        rowPickStroke.Color = App.UI.Theme.Accent
+        rowPickStroke.Thickness = 2
+        rowPickStroke.Transparency = 1
 
         local RowLbl = Instance.new("TextLabel", RowBtn)
         RowLbl.Size = UDim2.new(1, -30, 1, 0)
@@ -7603,14 +8965,21 @@ do
         end)
     end
 
-    HeaderBtn.MouseButton1Click:Connect(function()
-        isDropOpen = not isDropOpen
+    local function setDropOpen(openState)
+        isDropOpen = openState
         ArrowLabel.Text = isDropOpen and "^" or "v"
         App.Services.TweenService:Create(
             DropContainer,
             TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
             { Size = UDim2.new(1, 0, 0, isDropOpen and openH or closedH) }
         ):Play()
+    end
+    App.State.shared.searchExpanders = App.State.shared.searchExpanders or {}
+    App.State.shared.searchExpanders[DropContainer] = function()
+        if not isDropOpen then setDropOpen(true) end
+    end
+    HeaderBtn.MouseButton1Click:Connect(function()
+        setDropOpen(not isDropOpen)
     end)
 
     App.State.uiUpdaters.airdropTypes = function(val)
@@ -7637,39 +9006,29 @@ App.UI.Factories.createInfoModal({
     height = 140
 })
 
-local function getCashGiverPart()
-    local team = App.State.LocalPlayer.Team
-    if not team or string.lower(team.Name) == "loading" then return nil end
-    local tMain = workspace:FindFirstChild("Tycoon") or workspace:FindFirstChild("tycoon")
-    local tycoonsFolder = tMain and (tMain:FindFirstChild("Tycoons") or tMain:FindFirstChild("tycoons"))
-    local teamTycoon = tycoonsFolder and tycoonsFolder:FindFirstChild(team.Name)
-    local essentials = teamTycoon and (teamTycoon:FindFirstChild("Essentials") or findChildLower(teamTycoon, "essentials"))
-    local giver = essentials and (essentials:FindFirstChild("CashGiverMain1") or findChildLower(essentials, "cashgivermain1"))
-    if not giver then return nil end
-    local cube = giver:FindFirstChild("Cube.092", true)
-    if cube and cube:IsA("BasePart") then return cube end
-    if giver:IsA("BasePart") then return giver end
-    if giver:IsA("Model") and giver.PrimaryPart then return giver.PrimaryPart end
-    return giver:FindFirstChildWhichIsA("BasePart", true)
-end
-
 local function collectCash()
-    if App.State.LocalPlayer.Team and string.lower(App.State.LocalPlayer.Team.Name) == "loading" then return end
+    if App.State.LocalPlayer.Team and string.lower(App.State.LocalPlayer.Team.Name) == "loading" then return false end
     local char = App.State.LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if not hrp then return end
+    if not hrp then return false end
 
     local oldCF = hrp.CFrame
-    local cashPart = getCashGiverPart()
+    local cashPart = App.State.getCashGiverPart and App.State.getCashGiverPart()
 
     if cashPart then
-        hrp.CFrame = cashPart.CFrame + Vector3.new(0, 3, 0)
+        hrp.CFrame = CFrame.new(cashPart.Position + Vector3.new(0, 3, 0))
         hrp.AssemblyLinearVelocity = Vector3.zero
         task.wait(0.5)
         if hrp and App.State.isScriptActive then
             hrp.CFrame = oldCF
             hrp.AssemblyLinearVelocity = Vector3.zero
         end
+        return true
+    else
+        if App.UI.sendBindNotification then
+            App.UI.sendBindNotification("Cash Collector not found", "red")
+        end
+        return false
     end
 end
 
@@ -7698,6 +9057,9 @@ do
 
     g = App.UI.Factories.createGroup(App.UI.Pages.MiscLeft)
     App.UI.Factories.createToggle("Anti AFK", g, "antiAfk")
+    App.UI.Factories.createToggle("Hide Script Interface", g, "hideScriptInterface", function(state)
+        if App.UI.setInterfaceHidden then App.UI.setInterfaceHidden(state) end
+    end)
 
     App.UI.FreeCamContainer = App.UI.Factories.createToggle("Free Cam", g, "freeCam")
     App.UI.Factories.createSlider("Free Cam Speed", g, 5, 1000, App.State.settings.freeCamSpeed, 5, "freeCamSpeed")
@@ -8092,6 +9454,14 @@ end
 
 do
     modScope:trackConn(App.Services.UserInputService.InputBegan:Connect(function(input, gpe)
+        if not App.State.isScriptActive or not isCurrentGen() then return end
+        if App.State.activeBindBtn then
+            if App.UI.Frame and not App.UI.Frame.Visible then
+                local prevKey = App.State.activeBindBtn.key
+                App.State.activeBindBtn = nil
+                if App.State.uiUpdaters["bind_" .. prevKey] then App.State.uiUpdaters["bind_" .. prevKey]() end
+            end
+        end
         if App.State.activeBindBtn then
             -- mouse / touch / gamepad events must not cancel the capture
             if input.UserInputType ~= Enum.UserInputType.Keyboard or input.KeyCode == Enum.KeyCode.Unknown then return end
@@ -8102,9 +9472,9 @@ do
             return
         end
 
-        if not gpe then
+        if not gpe and input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode ~= Enum.KeyCode.Unknown then
             for key, bindCode in pairs(App.State.settings.binds) do
-                if input.KeyCode == bindCode then 
+                if typeof(bindCode) == "EnumItem" and bindCode.EnumType == Enum.KeyCode and bindCode ~= Enum.KeyCode.Unknown and input.KeyCode == bindCode then 
                     if key == "customTp" then
                         if App.State.shared.selectedCustomTp and App.State.shared.customTps[App.State.shared.selectedCustomTp] and App.State.LocalPlayer.Character and App.State.LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
                             local pos = App.State.shared.customTps[App.State.shared.selectedCustomTp]
@@ -8113,8 +9483,11 @@ do
                         App.UI.sendBindNotification("Custom TP", true)
                     elseif key == "collectCash" then
                         if type(App.State.shared.collectCashFunc) == "function" then
-                            task.spawn(App.State.shared.collectCashFunc)
-                            App.UI.sendBindNotification("Collect Cash", true)
+                            task.spawn(function()
+                                if App.State.shared.collectCashFunc() then
+                                    App.UI.sendBindNotification("Collect Cash", true)
+                                end
+                            end)
                         end
                     elseif App.State.uiUpdaters[key] then
                         App.State.settings[key] = not App.State.settings[key]
@@ -8926,7 +10299,7 @@ function espMainConn:Disconnect()
 end
 modScope:trackConn(espMainConn)
 modScope:trackRenderStep(espBindId)
-    App.Services.RunService:BindToRenderStep(espBindId, Enum.RenderPriority.Camera.Value + 2, function()
+    App.Services.RunService:BindToRenderStep(espBindId, Enum.RenderPriority.Last.Value + 51, function()
     App.State.Camera = workspace.CurrentCamera
     if not App.State.Camera then return end
     if App.State.execState.isMobile then
@@ -9569,35 +10942,12 @@ modScope:trackTask(spawnSupervised("autofarm#1", function()
                         end
                     end
                 else
-                    local baseCF = App.State.baseSpawnCFrame or CFrame.new(-1000, 120, -140)
-                    local cashPart = nil
-                    local team = App.State.LocalPlayer.Team
-                    if team and string.lower(team.Name) ~= "loading" then
-                        local tMain = workspace:FindFirstChild("Tycoon") or workspace:FindFirstChild("tycoon")
-                        local tycoonsFolder = tMain and (tMain:FindFirstChild("Tycoons") or tMain:FindFirstChild("tycoons"))
-                        local teamTycoon = tycoonsFolder and tycoonsFolder:FindFirstChild(team.Name)
-                        local essentials = teamTycoon and (teamTycoon:FindFirstChild("Essentials") or findChildLower(teamTycoon, "essentials"))
-                        local giver = essentials and (essentials:FindFirstChild("CashGiverMain1") or findChildLower(essentials, "cashgivermain1"))
-                        if giver then
-                            local cube = giver:FindFirstChild("Cube.092", true)
-                            if cube and cube:IsA("BasePart") then
-                                cashPart = cube
-                            elseif giver:IsA("BasePart") then
-                                cashPart = giver
-                            elseif giver:IsA("Model") and giver.PrimaryPart then
-                                cashPart = giver.PrimaryPart
-                            else
-                                cashPart = giver:FindFirstChildWhichIsA("BasePart", true)
-                            end
-                        end
-                    end
-
+                    local cashPart = App.State.getCashGiverPart and App.State.getCashGiverPart()
                     if cashPart then
-                        hrp.CFrame = cashPart.CFrame + Vector3.new(0, 3, 0)
-                        hrp.AssemblyLinearVelocity = Vector3.zero
-                    else
-                        hrp.CFrame = baseCF
-                        hrp.AssemblyLinearVelocity = Vector3.zero
+                        if (hrp.Position - cashPart.Position).Magnitude > 8 then
+                            hrp.CFrame = CFrame.new(cashPart.Position + Vector3.new(0, 3, 0))
+                            hrp.AssemblyLinearVelocity = Vector3.zero
+                        end
                     end
                     task.wait(1)
                 end
@@ -9656,15 +11006,10 @@ modScope:trackTask(spawnSupervised("autofarm#2", function()
                         hrp.AssemblyLinearVelocity = Vector3.zero
                         local waitArrive = tick()
                         while (tick() - waitArrive) < 0.85 and isCarryingCollectible(char) and isCurrentGen() do task.wait(0.05) end
-                        local waitReady = tick()
-                        while (tick() - waitReady) < 1.5 and isCarryingCollectible(char) and isCurrentGen() do
-                            if not turnPrompt or not turnPrompt.Parent then part, turnPrompt = findCollectorPromptPart() end
-                            if turnPrompt and turnPrompt.Enabled then break end
-                            task.wait(0.08)
-                        end
-                        if turnPrompt and turnPrompt.Parent then triggerPromptBurst(turnPrompt, nil, 8, 0.15) end
-                        local waitDrop = tick()
-                        while isCarryingCollectible(char) and (tick() - waitDrop) < 1.0 and isCurrentGen() do task.wait(0.05) end
+                        App.Services.VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+                        local holdTime = tick()
+                        while tick() - holdTime < 3.2 and isCarryingCollectible(char) and isCurrentGen() do task.wait(0.1) end
+                        App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
                     end
                 end
             end)
@@ -9715,20 +11060,18 @@ modScope:trackTask(spawnSupervised("autofarm#2", function()
                             hrp.AssemblyLinearVelocity = Vector3.zero
                             
                             if firstCrateTurnIn then
-                                task.wait(0.15)
+                                task.wait(0.2)
                                 firstCrateTurnIn = false
                             else
                                 local waitTime = tick()
-                                while tick() - waitTime < 0.8 and App.State.settings.autoCrates and App.State.isScriptActive do task.wait(0.1) end
+                                while tick() - waitTime < 1.5 and App.State.settings.autoCrates and App.State.isScriptActive and isCurrentGen() do task.wait(0.1) end
                             end
 
-                            if App.State.settings.autoCrates then
-                                if not turnPrompt and part then
-                                    turnPrompt = part:FindFirstChildWhichIsA("ProximityPrompt", true)
-                                end
-                                if turnPrompt then
-                                    triggerPromptBurst(turnPrompt, "autoCrates", 5, 0.12)
-                                end
+                            if App.State.settings.autoCrates and isCurrentGen() then
+                                App.Services.VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+                                local holdTime = tick()
+                                while tick() - holdTime < 3.2 and App.State.settings.autoCrates and App.State.isScriptActive and isCurrentGen() do task.wait(0.1) end
+                                App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
                             end
                         end
                     end
@@ -9797,35 +11140,58 @@ modScope:trackTask(spawnSupervised("autofarm#2", function()
                     if targetCrate then
                         local part = targetCrate:FindFirstChild("MainPart") or targetCrate.PrimaryPart or targetCrate:FindFirstChildWhichIsA("BasePart")
                         if part and isPartStationary(part) and App.State.settings.autoCrates then
-                            if isPlayerNearby(part.Position, 200, App.State.LocalPlayer, true, targetCrate) then
-                                if App.UI.sendBindNotification then App.UI.sendBindNotification("Crate was skipped, player nearby or in sight") end
-                            else
-                                App.State.autofarmOwner = "autoCrates"
-                                hrp.CFrame = part.CFrame + Vector3.new(0, 3, 0)
-                                hrp.AssemblyLinearVelocity = Vector3.zero
-                                task.wait(0.08)
+                            App.State.autofarmOwner = "autoCrates"
+                            hrp.CFrame = part.CFrame + Vector3.new(0, 3, 0)
+                            hrp.AssemblyLinearVelocity = Vector3.zero
+                            task.wait(0.1)
 
+                            if isPlayerNearby(part.Position, 200, App.State.LocalPlayer, true, targetCrate) then
+                                if App.UI.sendBindNotification then App.UI.sendBindNotification("Crate was skipped, other players was nearby") end
+                                if App.State.baseSpawnCFrame then
+                                    hrp.CFrame = App.State.baseSpawnCFrame
+                                else
+                                    hrp.CFrame = CFrame.new(-1000, 120, -140)
+                                end
+                                hrp.AssemblyLinearVelocity = Vector3.zero
+                                if App.State.autofarmOwner == "autoCrates" then App.State.autofarmOwner = nil end
+                            elseif App.State.settings.autoCrates and isCurrentGen() then
                                 local cPrompt = targetCrate:FindFirstChildWhichIsA("ProximityPrompt", true)
-                                if cPrompt and App.State.settings.autoCrates then
-                                    triggerPromptBurst(cPrompt, "autoCrates", 5, 0.12)
+                                App.Services.VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+                                local pickupStart = tick()
+                                local interrupted = false
+                                while (tick() - pickupStart) < 3.2 and App.State.isScriptActive and App.State.settings.autoCrates and isCurrentGen() do
+                                    if isPlayerNearby(part.Position, 200, App.State.LocalPlayer, true, targetCrate) then
+                                        interrupted = true
+                                        if App.UI.sendBindNotification then App.UI.sendBindNotification("Crate was skipped, other players was nearby") end
+                                        App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+                                        if App.State.baseSpawnCFrame then
+                                            hrp.CFrame = App.State.baseSpawnCFrame
+                                        else
+                                            hrp.CFrame = CFrame.new(-1000, 120, -140)
+                                        end
+                                        hrp.AssemblyLinearVelocity = Vector3.zero
+                                        break
+                                    end
+                                    task.wait(0.1)
                                 end
-                                local waitWeld = tick()
-                                while not isCarryingCollectible(char) and (tick() - waitWeld) < 0.5 and App.State.isScriptActive and App.State.settings.autoCrates do
-                                    task.wait(0.05)
-                                end
-                                local pickedUp = isCarryingCollectible(char) or (not targetCrate.Parent) or (cPrompt and (not cPrompt.Parent or not cPrompt.Enabled))
-                                if pickedUp then
-                                    App.State.activeCollectibleOwner = "autoCrates"
-                                    App.State.autofarmOwner = "autoCrates"
+                                if not interrupted then
+                                    App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+                                    local pickedUp = isCarryingCollectible(char) or (not targetCrate.Parent) or (cPrompt and (not cPrompt.Parent or not cPrompt.Enabled))
+                                    if pickedUp then
+                                        App.State.activeCollectibleOwner = "autoCrates"
+                                        App.State.autofarmOwner = "autoCrates"
+                                    elseif App.State.autofarmOwner == "autoCrates" then
+                                        App.State.autofarmOwner = nil
+                                    end
+                                    if pickedUp and App.State.settings.autoCrates and isCurrentGen() then
+                                        local turnPart = select(1, findCollectorPromptPart())
+                                        local destCF = (turnPart and (turnPart.CFrame + Vector3.new(0, 3, 0))) or App.State.baseSpawnCFrame or (App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame())
+                                        if destCF then
+                                            App.State.execState.tweenUnderground(hrp, destCF, "autoCrates")
+                                        end
+                                    end
                                 elseif App.State.autofarmOwner == "autoCrates" then
                                     App.State.autofarmOwner = nil
-                                end
-                                if pickedUp and App.State.settings.autoCrates then
-                                    local turnPart = select(1, findCollectorPromptPart())
-                                    local destCF = (turnPart and (turnPart.CFrame + Vector3.new(0, 3, 0))) or App.State.baseSpawnCFrame or (App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame())
-                                    if destCF then
-                                        App.State.execState.tweenUnderground(hrp, destCF, "autoCrates")
-                                    end
                                 end
                             end
                         end
@@ -9883,15 +11249,10 @@ modScope:trackTask(spawnSupervised("autofarm#3", function()
                         hrp.AssemblyLinearVelocity = Vector3.zero
                         local waitArrive = tick()
                         while (tick() - waitArrive) < 0.85 and isCarryingCollectible(char) and isCurrentGen() do task.wait(0.05) end
-                        local waitReady = tick()
-                        while (tick() - waitReady) < 1.5 and isCarryingCollectible(char) and isCurrentGen() do
-                            if not turnPrompt or not turnPrompt.Parent then part, turnPrompt = findCollectorPromptPart() end
-                            if turnPrompt and turnPrompt.Enabled then break end
-                            task.wait(0.08)
-                        end
-                        if turnPrompt and turnPrompt.Parent then triggerPromptBurst(turnPrompt, nil, 8, 0.15) end
-                        local waitDrop = tick()
-                        while isCarryingCollectible(char) and (tick() - waitDrop) < 1.0 and isCurrentGen() do task.wait(0.05) end
+                        App.Services.VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+                        local holdTime = tick()
+                        while tick() - holdTime < 3.2 and isCarryingCollectible(char) and isCurrentGen() do task.wait(0.1) end
+                        App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
                     end
                 end
             end)
@@ -9942,20 +11303,18 @@ modScope:trackTask(spawnSupervised("autofarm#3", function()
                             hrp.AssemblyLinearVelocity = Vector3.zero
                             
                             if firstOilTurnIn then
-                                task.wait(0.15)
+                                task.wait(0.2)
                                 firstOilTurnIn = false
                             else
                                 local waitTime = tick()
-                                while tick() - waitTime < 0.8 and App.State.settings.autoOil and App.State.isScriptActive do task.wait(0.1) end
+                                while tick() - waitTime < 1.5 and App.State.settings.autoOil and App.State.isScriptActive and isCurrentGen() do task.wait(0.1) end
                             end
 
-                            if App.State.settings.autoOil then
-                                if not turnPrompt and part then
-                                    turnPrompt = part:FindFirstChildWhichIsA("ProximityPrompt", true)
-                                end
-                                if turnPrompt then
-                                    triggerPromptBurst(turnPrompt, "autoOil", 5, 0.12)
-                                end
+                            if App.State.settings.autoOil and isCurrentGen() then
+                                App.Services.VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+                                local holdTime = tick()
+                                while tick() - holdTime < 3.2 and App.State.settings.autoOil and App.State.isScriptActive and isCurrentGen() do task.wait(0.1) end
+                                App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
                             end
                         end
                     end
@@ -9989,34 +11348,58 @@ modScope:trackTask(spawnSupervised("autofarm#3", function()
                     if targetOil then
                         local part = targetOil:FindFirstChild("MainPart") or targetOil:FindFirstChild("mainpart")
                         if part and isPartStationary(part) and App.State.settings.autoOil then
-                            if isPlayerNearby(part.Position, 200, App.State.LocalPlayer, true, targetOil) then
-                                App.UI.sendBindNotification("Oil was skipped, player nearby or in sight")
-                            else
-                                hrp.CFrame = part.CFrame + Vector3.new(0, 6, 0)
-                                hrp.AssemblyLinearVelocity = Vector3.zero
-                                task.wait(0.08)
+                            App.State.autofarmOwner = "autoOil"
+                            hrp.CFrame = part.CFrame + Vector3.new(0, 6, 0)
+                            hrp.AssemblyLinearVelocity = Vector3.zero
+                            task.wait(0.1)
 
+                            if isPlayerNearby(part.Position, 200, App.State.LocalPlayer, true, targetOil) then
+                                App.UI.sendBindNotification("Oil was skipped, other players was nearby")
+                                if App.State.baseSpawnCFrame then
+                                    hrp.CFrame = App.State.baseSpawnCFrame
+                                else
+                                    hrp.CFrame = CFrame.new(-1000, 120, -140)
+                                end
+                                hrp.AssemblyLinearVelocity = Vector3.zero
+                                if App.State.autofarmOwner == "autoOil" then App.State.autofarmOwner = nil end
+                            elseif App.State.settings.autoOil and isCurrentGen() then
                                 local oPrompt = targetOil:FindFirstChildWhichIsA("ProximityPrompt", true)
-                                if oPrompt and App.State.settings.autoOil then
-                                    triggerPromptBurst(oPrompt, "autoOil", 5, 0.12)
+                                App.Services.VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+                                local pickupStart = tick()
+                                local interrupted = false
+                                while (tick() - pickupStart) < 3.2 and App.State.isScriptActive and App.State.settings.autoOil and isCurrentGen() do
+                                    if isPlayerNearby(part.Position, 200, App.State.LocalPlayer, true, targetOil) then
+                                        interrupted = true
+                                        if App.UI.sendBindNotification then App.UI.sendBindNotification("Oil was skipped, other players was nearby") end
+                                        App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+                                        if App.State.baseSpawnCFrame then
+                                            hrp.CFrame = App.State.baseSpawnCFrame
+                                        else
+                                            hrp.CFrame = CFrame.new(-1000, 120, -140)
+                                        end
+                                        hrp.AssemblyLinearVelocity = Vector3.zero
+                                        break
+                                    end
+                                    task.wait(0.1)
                                 end
-                                local waitWeld = tick()
-                                while not isCarryingCollectible(char) and (tick() - waitWeld) < 0.5 and App.State.isScriptActive and App.State.settings.autoOil do
-                                    task.wait(0.05)
-                                end
-                                local pickedUp = isCarryingCollectible(char) or (not targetOil.Parent) or (oPrompt and (not oPrompt.Parent or not oPrompt.Enabled))
-                                if pickedUp then
-                                    App.State.activeCollectibleOwner = "autoOil"
-                                    App.State.autofarmOwner = "autoOil"
+                                if not interrupted then
+                                    App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+                                    local pickedUp = isCarryingCollectible(char) or (not targetOil.Parent) or (oPrompt and (not oPrompt.Parent or not oPrompt.Enabled))
+                                    if pickedUp then
+                                        App.State.activeCollectibleOwner = "autoOil"
+                                        App.State.autofarmOwner = "autoOil"
+                                    elseif App.State.autofarmOwner == "autoOil" then
+                                        App.State.autofarmOwner = nil
+                                    end
+                                    if pickedUp and App.State.settings.autoOil and isCurrentGen() then
+                                        local turnPart = select(1, findCollectorPromptPart())
+                                        local destCF = (turnPart and (turnPart.CFrame + Vector3.new(0, 3, 0))) or App.State.baseSpawnCFrame or (App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame())
+                                        if destCF then
+                                            App.State.execState.tweenUnderground(hrp, destCF, "autoOil")
+                                        end
+                                    end
                                 elseif App.State.autofarmOwner == "autoOil" then
                                     App.State.autofarmOwner = nil
-                                end
-                                if pickedUp and App.State.settings.autoOil then
-                                    local turnPart = select(1, findCollectorPromptPart())
-                                    local destCF = (turnPart and (turnPart.CFrame + Vector3.new(0, 3, 0))) or App.State.baseSpawnCFrame or (App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame())
-                                    if destCF then
-                                        App.State.execState.tweenUnderground(hrp, destCF, "autoOil")
-                                    end
                                 end
                             end
                         end
@@ -10048,6 +11431,7 @@ end))
                 hrp.CFrame = originalPos
                 hrp.AssemblyLinearVelocity = Vector3.zero
             end
+            App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
         end
         wasAutoAirdrop = false
         originalPos = nil
@@ -10122,16 +11506,19 @@ end))
                         if targetCFrame then
                             local arrived = App.State.execState.tweenUnderground(hrp, targetCFrame, "autoAirdrop")
 
-                            if arrived and App.State.isScriptActive and App.State.settings.autoAirdrop then
+                            if arrived and App.State.isScriptActive and App.State.settings.autoAirdrop and isCurrentGen() then
                                 hrp.AssemblyLinearVelocity = Vector3.zero
-                                task.wait(0.15)
+                                task.wait(0.2)
                                 
-                                if App.State.settings.autoAirdrop then
+                                if App.State.settings.autoAirdrop and isCurrentGen() then
                                     if not turnPrompt and part then
                                         turnPrompt = part:FindFirstChildWhichIsA("ProximityPrompt", true)
                                     end
                                     if turnPrompt then
-                                        triggerPromptBurst(turnPrompt, "autoAirdrop", 5, 0.12)
+                                        App.Services.VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+                                        local holdTime = tick()
+                                        while tick() - holdTime < 3.2 and App.State.settings.autoAirdrop and App.State.isScriptActive and isCurrentGen() do task.wait(0.1) end
+                                        App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
                                     end
                                     task.wait(0.2)
                                     returnToOriginalPos(hrp)
@@ -10192,93 +11579,131 @@ end))
                                 continue
                             end
 
+                            local lowerName = string.lower(targetObj.Name)
+                            local isOilAirdrop = string.find(lowerName, "oil", 1, true) ~= nil
                             App.State.autofarmOwner = "autoAirdrop"
                             hasMovedForAirdrop = true
-                            hrp.CFrame = mainPartForTarget.CFrame + Vector3.new(0, 3, 0)
-                            hrp.AssemblyLinearVelocity = Vector3.zero
-                            hrp.Anchored = true
-                            pcall(function()
-                                if App.State.LocalPlayer and App.State.LocalPlayer.RequestStreamAroundAsync then
-                                    App.State.LocalPlayer:RequestStreamAroundAsync(mainPartForTarget.Position)
+
+                            if isOilAirdrop then
+                                hrp.CFrame = CFrame.new(mainPartForTarget.Position + Vector3.new(0, 6, 0))
+                                hrp.AssemblyLinearVelocity = Vector3.zero
+                                task.wait(0.1)
+
+                                if isPlayerNearby(mainPartForTarget.Position, 200, App.State.LocalPlayer, true, targetObj) then
+                                    if App.UI.sendBindNotification then App.UI.sendBindNotification("Oil was skipped, other players was nearby") end
+                                    returnToOriginalPos(hrp)
+                                elseif App.State.settings.autoAirdrop and isCurrentGen() then
+                                    local oPrompt = targetObj:FindFirstChildWhichIsA("ProximityPrompt", true)
+                                    App.Services.VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+                                    local pickupStart = tick()
+                                    local interrupted = false
+                                    while (tick() - pickupStart) < 3.2 and App.State.isScriptActive and App.State.settings.autoAirdrop and isCurrentGen() do
+                                        if isCarryingCollectible(char) or not targetObj.Parent or (oPrompt and (not oPrompt.Parent or not oPrompt.Enabled)) then
+                                            break
+                                        end
+                                        if isPlayerNearby(mainPartForTarget.Position, 200, App.State.LocalPlayer, true, targetObj) then
+                                            interrupted = true
+                                            if App.UI.sendBindNotification then App.UI.sendBindNotification("Oil was skipped, other players was nearby") end
+                                            App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+                                            returnToOriginalPos(hrp)
+                                            break
+                                        end
+                                        task.wait(0.1)
+                                    end
+                                    if not interrupted then
+                                        App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+                                        local pickedUp = isCarryingCollectible(char) or (not targetObj.Parent) or (oPrompt and (not oPrompt.Parent or not oPrompt.Enabled))
+                                        if pickedUp then
+                                            App.State.activeCollectibleOwner = "autoAirdrop"
+                                            App.State.autofarmOwner = "autoAirdrop"
+                                            airdropFails[targetObj] = 0
+                                            lastAirdrop = nil
+                                            local turnPart = select(1, findCollectorPromptPart())
+                                            local destCF = (turnPart and (turnPart.CFrame + Vector3.new(0, 3, 0))) or App.State.baseSpawnCFrame or (App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame())
+                                            if destCF and App.State.settings.autoAirdrop and isCurrentGen() then
+                                                App.State.execState.tweenUnderground(hrp, destCF, "autoAirdrop")
+                                            end
+                                        else
+                                            returnToOriginalPos(hrp)
+                                        end
+                                    end
                                 end
-                            end)
-                            
-                            local prompt = targetObj:FindFirstChildWhichIsA("ProximityPrompt", true)
-                            if prompt then
-                                local lowerName = string.lower(targetObj.Name)
-                                local isInstant = string.find(lowerName, "research", 1, true) ~= nil
-                                    or string.find(lowerName, "money", 1, true) ~= nil
-                                    or string.find(lowerName, "cash", 1, true) ~= nil
-                                local waitStart = tick()
-                                while not prompt.Enabled and tick() - waitStart < 5 and App.State.isScriptActive and isCurrentGen() do task.wait(0.05) end
-                                task.wait(isInstant and 0.45 or 1.0)
+                            else
+                                hrp.CFrame = CFrame.new(mainPartForTarget.Position + Vector3.new(0, 3, 0))
+                                hrp.AssemblyLinearVelocity = Vector3.zero
+                                pcall(function()
+                                    if App.State.LocalPlayer and App.State.LocalPlayer.RequestStreamAroundAsync then
+                                        App.State.LocalPlayer:RequestStreamAroundAsync(mainPartForTarget.Position)
+                                    end
+                                end)
                                 
-                                local pickedUp = false
-                                if App.State.settings.autoAirdrop and isCurrentGen() and prompt.Parent and prompt.Enabled then
-                                    if isInstant then
-                                        local pickupDeadline = tick() + 6.0
-                                        while tick() < pickupDeadline and App.State.isScriptActive and App.State.settings.autoAirdrop and isCurrentGen() do
-                                            if not targetObj:IsDescendantOf(workspace) or not prompt:IsDescendantOf(workspace) or not prompt.Enabled then
+                                local prompt = targetObj:FindFirstChildWhichIsA("ProximityPrompt", true)
+                                if prompt then
+                                    local isInstant = string.find(lowerName, "research", 1, true) ~= nil
+                                        or string.find(lowerName, "money", 1, true) ~= nil
+                                        or string.find(lowerName, "cash", 1, true) ~= nil
+                                    local waitStart = tick()
+                                    while not prompt.Enabled and tick() - waitStart < 5 and App.State.isScriptActive and isCurrentGen() do task.wait(0.05) end
+                                    task.wait(isInstant and 0.45 or 1.0)
+                                    
+                                    local pickedUp = false
+                                    if App.State.settings.autoAirdrop and isCurrentGen() and prompt.Parent and prompt.Enabled then
+                                        hrp.CFrame = CFrame.new(mainPartForTarget.Position + Vector3.new(0, 3, 0))
+                                        hrp.AssemblyLinearVelocity = Vector3.zero
+                                        App.Services.VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+                                        pcall(function() prompt:InputHoldBegin() end)
+                                        local holdTime = tick()
+                                        while tick() - holdTime < 3.2 and App.State.settings.autoAirdrop and App.State.isScriptActive and isCurrentGen() do
+                                            if isCarryingCollectible(char) or not targetObj:IsDescendantOf(workspace) or not prompt:IsDescendantOf(workspace) or not prompt.Enabled then
                                                 pickedUp = true
                                                 break
                                             end
                                             if isPlayerNearby(mainPartForTarget.Position, 200, App.State.LocalPlayer, true, targetObj) then
                                                 break
                                             end
-                                            hrp.CFrame = mainPartForTarget.CFrame + Vector3.new(0, 3, 0)
-                                            hrp.AssemblyLinearVelocity = Vector3.zero
-                                            App.State.execState.triggerPrompt(prompt, 1.0)
-                                            task.wait(0.15)
-                                            if not targetObj:IsDescendantOf(workspace) or not prompt:IsDescendantOf(workspace) or not prompt.Enabled then
-                                                pickedUp = true
-                                                break
-                                            end
+                                            task.wait(0.1)
                                         end
-                                        hrp.Anchored = false
+                                        pcall(function() prompt:InputHoldEnd() end)
+                                        App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
                                         if pickedUp then
                                             task.wait(0.15)
                                             airdropFails[targetObj] = 0
                                             lastAirdrop = nil
                                         end
+
+                                        local nowCarrying = isCarryingCollectible(char)
+                                        if nowCarrying then
+                                            pickedUp = true
+                                            airdropFails[targetObj] = 0
+                                            lastAirdrop = nil
+                                        end
+
+                                        if not nowCarrying then
+                                            returnToOriginalPos(hrp)
+                                        end
+
+                                        if not pickedUp then
+                                            if lastAirdrop == targetObj then
+                                                airdropFails[targetObj] = (airdropFails[targetObj] or 0) + 1
+                                                if airdropFails[targetObj] >= 10 then
+                                                    ignoredAirdrops[targetObj] = tick()
+                                                    airdropFails[targetObj] = 0
+                                                    if App.UI.sendBindNotification then App.UI.sendBindNotification("Airdrop ignored for 5 mins (failed 10 times)") end
+                                                end
+                                            else
+                                                lastAirdrop = targetObj
+                                                airdropFails[targetObj] = 1
+                                            end
+                                        end
                                     else
-                                        triggerPromptBurst(prompt, "autoAirdrop", 5, 0.12)
-                                        hrp.Anchored = false
-                                    end
-
-                                    local nowCarrying = isCarryingCollectible(char)
-                                    if nowCarrying then
-                                        pickedUp = true
-                                        airdropFails[targetObj] = 0
-                                        lastAirdrop = nil
-                                    end
-
-                                    if not string.find(lowerName, "oilbarrel", 1, true) and not nowCarrying then
                                         returnToOriginalPos(hrp)
                                     end
-
-                                    if not pickedUp then
-                                        if lastAirdrop == targetObj then
-                                            airdropFails[targetObj] = (airdropFails[targetObj] or 0) + 1
-                                            if airdropFails[targetObj] >= 10 then
-                                                ignoredAirdrops[targetObj] = tick()
-                                                airdropFails[targetObj] = 0
-                                                if App.UI.sendBindNotification then App.UI.sendBindNotification("Airdrop ignored for 5 mins (failed 10 times)") end
-                                            end
-                                        else
-                                            lastAirdrop = targetObj
-                                            airdropFails[targetObj] = 1
-                                        end
+                                    if not isInstant then
+                                        task.wait(0.5)
                                     end
                                 else
-                                    hrp.Anchored = false
                                     returnToOriginalPos(hrp)
                                 end
-                                if not isInstant then
-                                    task.wait(0.5)
-                                end
-                            else
-                                hrp.Anchored = false
-                                returnToOriginalPos(hrp)
                             end
                         elseif hasMovedForAirdrop then
                             returnToOriginalPos(hrp)
