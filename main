@@ -1,4 +1,4 @@
--- v1.9.8
+-- v1.9.9
 local App = {
     Services = {},
     State = {
@@ -4429,11 +4429,21 @@ do
     App.UI.Windows.DevPassWindow.Size = UDim2.new(0, 0, 0, 0)
     App.UI.Windows.DevPassWindow.AnchorPoint = Vector2.new(0.5, 0.5)
     App.UI.Windows.DevPassWindow.Position = UDim2.new(0.5, 0, 0.5, 0)
-    App.UI.Windows.DevPassWindow.BackgroundColor3 = App.UI.Theme.PanelBG
+    App.UI.Windows.DevPassWindow.BackgroundColor3 = App.UI.Theme.Background
+    App.UI.Windows.DevPassWindow.BackgroundTransparency = App.UI.Theme.BackgroundTrans
     App.UI.Windows.DevPassWindow.ClipsDescendants = true
     App.UI.Windows.DevPassWindow.ZIndex = 61
-    Instance.new("UICorner", App.UI.Windows.DevPassWindow).CornerRadius = UDim.new(0, 8)
-    Instance.new("UIStroke", App.UI.Windows.DevPassWindow).Color = App.UI.Theme.Border
+    Instance.new("UICorner", App.UI.Windows.DevPassWindow).CornerRadius = UDim.new(0, 10)
+    do
+        local passStroke = Instance.new("UIStroke", App.UI.Windows.DevPassWindow)
+        passStroke.Color = App.UI.Theme.Accent
+        passStroke.Thickness = 1.5
+        passStroke.Transparency = 0.35
+        passStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        local passGlow = App.Services.TweenService:Create(passStroke, TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {Transparency = 0.7})
+        table.insert(App.State.activeTweens, passGlow)
+        passGlow:Play()
+    end
     if isMobile then
         local devPassScale = Instance.new("UIScale", App.UI.Windows.DevPassWindow)
         devPassScale.Scale = 0.5
@@ -4451,7 +4461,7 @@ do
 
     App.UI.Windows.DPInput = Instance.new("TextBox", App.UI.Windows.DevPassWindow)
     App.UI.Windows.DPInput.Size = UDim2.new(1, -30, 0, 30)
-    App.UI.Windows.DPInput.Position = UDim2.new(0, 15, 0, 40)
+    App.UI.Windows.DPInput.Position = UDim2.new(0, 15, 0, 42)
     App.UI.Windows.DPInput.BackgroundColor3 = App.UI.Theme.OffColor
     App.UI.Windows.DPInput.Text = ""
     App.UI.Windows.DPInput.PlaceholderText = ""
@@ -4461,7 +4471,18 @@ do
     App.UI.Windows.DPInput.TextSize = 12
     App.UI.Windows.DPInput.ZIndex = 62
     Instance.new("UICorner", App.UI.Windows.DPInput).CornerRadius = UDim.new(0, 6)
-    Instance.new("UIStroke", App.UI.Windows.DPInput).Color = App.UI.Theme.Border
+    do
+        local inStroke = Instance.new("UIStroke", App.UI.Windows.DPInput)
+        inStroke.Color = App.UI.Theme.Border
+        inStroke.Thickness = 1
+        inStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        App.UI.Windows.DPInput.Focused:Connect(function()
+            App.Services.TweenService:Create(inStroke, TweenInfo.new(0.2, Enum.EasingStyle.Sine), {Color = App.UI.Theme.Accent}):Play()
+        end)
+        App.UI.Windows.DPInput.FocusLost:Connect(function()
+            App.Services.TweenService:Create(inStroke, TweenInfo.new(0.2, Enum.EasingStyle.Sine), {Color = App.UI.Theme.Border}):Play()
+        end)
+    end
 
     local DPVisualText = Instance.new("TextLabel", App.UI.Windows.DPInput)
     DPVisualText.Size = UDim2.new(1, 0, 1, 0)
@@ -4510,8 +4531,8 @@ do
     App.UI.Windows.DevPanel.Size = UDim2.new(0, 0, 0, 0)
     App.UI.Windows.DevPanel.AnchorPoint = Vector2.new(1, 1)
     App.UI.Windows.DevPanel.Position = isMobile and UDim2.new(1, -20, 1, -20) or UDim2.new(1, -60, 1, -30)
-    App.UI.Windows.DevPanel.BackgroundColor3 = App.UI.Theme.PanelBG
-    App.UI.Windows.DevPanel.BackgroundTransparency = 0
+    App.UI.Windows.DevPanel.BackgroundColor3 = App.UI.Theme.Background
+    App.UI.Windows.DevPanel.BackgroundTransparency = App.UI.Theme.BackgroundTrans
     App.UI.Windows.DevPanel.ClipsDescendants = true
     App.UI.Windows.DevPanel.ZIndex = 70
     App.UI.Windows.DevPanel.Visible = false
@@ -4519,18 +4540,35 @@ do
         local devPanelScale = Instance.new("UIScale", App.UI.Windows.DevPanel)
         devPanelScale.Scale = 0.5
     end
-    Instance.new("UICorner", App.UI.Windows.DevPanel).CornerRadius = UDim.new(0, 8)
-    Instance.new("UIStroke", App.UI.Windows.DevPanel).Color = App.UI.Theme.Border
+    Instance.new("UICorner", App.UI.Windows.DevPanel).CornerRadius = UDim.new(0, 10)
+    do
+        local panelStroke = Instance.new("UIStroke", App.UI.Windows.DevPanel)
+        panelStroke.Color = App.UI.Theme.Accent
+        panelStroke.Thickness = 1.5
+        panelStroke.Transparency = 0.35
+        panelStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        local panelGlow = App.Services.TweenService:Create(panelStroke, TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {Transparency = 0.7})
+        table.insert(App.State.activeTweens, panelGlow)
+        panelGlow:Play()
+    end
 
     local DPanelTitle = Instance.new("TextLabel", App.UI.Windows.DevPanel)
     DPanelTitle.Size = UDim2.new(1, 0, 0, 30)
     DPanelTitle.Position = UDim2.new(0, 0, 0, 5)
     DPanelTitle.BackgroundTransparency = 1
-    DPanelTitle.Text = "Dev Tools Panel"
+    DPanelTitle.Text = "Dev Tools"
     DPanelTitle.TextColor3 = App.UI.Theme.Accent
     DPanelTitle.Font = Enum.Font.GothamBold
     DPanelTitle.TextSize = 14
     DPanelTitle.ZIndex = 71
+
+    local DPanelDivider = Instance.new("Frame", App.UI.Windows.DevPanel)
+    DPanelDivider.Size = UDim2.new(1, -24, 0, 1)
+    DPanelDivider.Position = UDim2.new(0, 12, 0, 36)
+    DPanelDivider.BackgroundColor3 = App.UI.Theme.Accent
+    DPanelDivider.BackgroundTransparency = 0.6
+    DPanelDivider.BorderSizePixel = 0
+    DPanelDivider.ZIndex = 71
 
     local DPanelClose = Instance.new("TextButton", App.UI.Windows.DevPanel)
     DPanelClose.Size = UDim2.new(0, 20, 0, 20)
@@ -4542,6 +4580,12 @@ do
     DPanelClose.TextSize = 14
     DPanelClose.ZIndex = 71
 
+    DPanelClose.MouseEnter:Connect(function()
+        App.Services.TweenService:Create(DPanelClose, TweenInfo.new(0.15, Enum.EasingStyle.Sine), {TextColor3 = Color3.fromRGB(255, 140, 140), TextSize = 16}):Play()
+    end)
+    DPanelClose.MouseLeave:Connect(function()
+        App.Services.TweenService:Create(DPanelClose, TweenInfo.new(0.15, Enum.EasingStyle.Sine), {TextColor3 = Color3.fromRGB(255, 80, 80), TextSize = 14}):Play()
+    end)
     DPanelClose.MouseButton1Click:Connect(function()
         App.State.shared.devPanelOpen = false
         local tw = App.Services.TweenService:Create(App.UI.Windows.DevPanel, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.In), {Size = UDim2.new(0, 0, 0, 0)})
@@ -4577,57 +4621,90 @@ do
     end))
 
     local DevScroll = Instance.new("ScrollingFrame", App.UI.Windows.DevPanel)
-    DevScroll.Size = UDim2.new(1, -10, 1, -50)
-    DevScroll.Position = UDim2.new(0, 5, 0, 45)
+    DevScroll.Size = UDim2.new(1, -10, 1, -48)
+    DevScroll.Position = UDim2.new(0, 5, 0, 44)
+    DevScroll.ZIndex = 71
+    DevScroll.ScrollBarImageColor3 = App.UI.Theme.Accent
     DevScroll.BackgroundTransparency = 1
     DevScroll.BorderSizePixel = 0
     DevScroll.ScrollBarThickness = 2
     local DevLayout = Instance.new("UIListLayout", DevScroll)
-    DevLayout.Padding = UDim.new(0, 10)
+    DevLayout.Padding = UDim.new(0, 8)
+    local DevPad = Instance.new("UIPadding", DevScroll)
+    DevPad.PaddingTop = UDim.new(0, 4)
+    DevPad.PaddingLeft = UDim.new(0, 3)
     DevLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
     DevLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
         DevScroll.CanvasSize = UDim2.new(0, 0, 0, DevLayout.AbsoluteContentSize.Y + 5)
     end)
 
+    local function devHoverColor(c)
+        return c:Lerp(Color3.fromRGB(255, 255, 255), 0.08)
+    end
+    local function attachDevAnim(btn, getBase)
+        local scale = Instance.new("UIScale", btn)
+        btn.MouseEnter:Connect(function()
+            App.Services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Sine), {BackgroundColor3 = devHoverColor(getBase())}):Play()
+        end)
+        btn.MouseLeave:Connect(function()
+            App.Services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Sine), {BackgroundColor3 = getBase()}):Play()
+            App.Services.TweenService:Create(scale, TweenInfo.new(0.12, Enum.EasingStyle.Sine), {Scale = 1}):Play()
+        end)
+        btn.MouseButton1Down:Connect(function()
+            App.Services.TweenService:Create(scale, TweenInfo.new(0.08, Enum.EasingStyle.Sine), {Scale = 0.96}):Play()
+        end)
+        btn.MouseButton1Up:Connect(function()
+            App.Services.TweenService:Create(scale, TweenInfo.new(0.12, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = 1}):Play()
+        end)
+    end
+
     local function createDevButton(name, callback)
         local btn = Instance.new("TextButton", DevScroll)
-        btn.Size = UDim2.new(1, -10, 0, 30)
+        btn.Size = UDim2.new(1, -10, 0, 32)
         btn.BackgroundColor3 = App.UI.Theme.OffColor
         btn.Text = name
         btn.TextColor3 = App.UI.Theme.TextMain
         btn.Font = Enum.Font.GothamMedium
         btn.TextSize = 12
+        btn.AutoButtonColor = false
         btn.ZIndex = 71
-        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
-        Instance.new("UIStroke", btn).Color = App.UI.Theme.Border
-        App.UI.addGlowAndBlink(btn, UDim.new(0, 4), true)
+        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+        local stroke = Instance.new("UIStroke", btn)
+        stroke.Color = App.UI.Theme.Border
+        stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        App.UI.addGlowAndBlink(btn, UDim.new(0, 6), true)
+        attachDevAnim(btn, function() return App.UI.Theme.OffColor end)
         btn.MouseButton1Click:Connect(callback)
         return btn
     end
 
     local function createDevToggle(name, initialState, callback)
+        local state = initialState
+        local function baseBg() return state and App.UI.Theme.OffColor:Lerp(App.UI.Theme.Accent, 0.18) or App.UI.Theme.OffColor end
+        local function baseTxt() return state and App.UI.Theme.Accent or App.UI.Theme.TextMain end
         local btn = Instance.new("TextButton", DevScroll)
-        btn.Size = UDim2.new(1, -10, 0, 30)
-        btn.BackgroundColor3 = initialState and App.UI.Theme.Accent or App.UI.Theme.OffColor
+        btn.Size = UDim2.new(1, -10, 0, 32)
+        btn.BackgroundColor3 = baseBg()
         btn.Text = name
-        btn.TextColor3 = initialState and Color3.fromRGB(0,0,0) or App.UI.Theme.TextMain
+        btn.TextColor3 = baseTxt()
         btn.Font = Enum.Font.GothamMedium
         btn.TextSize = 12
+        btn.AutoButtonColor = false
         btn.ZIndex = 71
-        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
+        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
         local stroke = Instance.new("UIStroke", btn)
-        stroke.Color = App.UI.Theme.Accent
-        stroke.Thickness = 1
-        stroke.Transparency = initialState and 0 or 0.2
-
-        local state = initialState
-        local blink = App.UI.addGlowAndBlink(btn, UDim.new(0, 4), false, function() return state and App.UI.Theme.Accent or App.UI.Theme.OffColor end, function() return state and Color3.fromRGB(0,0,0) or App.UI.Theme.TextMain end)
+        stroke.Color = App.UI.Theme.Border
+        stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        local blink = App.UI.addGlowAndBlink(btn, UDim.new(0, 6), false, baseBg, baseTxt)
+        stroke.Transparency = state and 0 or 0.2
+        attachDevAnim(btn, baseBg)
 
         btn.MouseButton1Click:Connect(function()
             state = not state
             blink()
-            App.Services.TweenService:Create(btn, TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {BackgroundColor3 = state and App.UI.Theme.Accent or App.UI.Theme.OffColor, TextColor3 = state and Color3.fromRGB(0,0,0) or App.UI.Theme.TextMain}):Play()
-            App.Services.TweenService:Create(stroke, TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Transparency = state and 0 or 0.2}):Play()
+            task.delay(0.26, function()
+                if btn.Parent then stroke.Transparency = state and 0 or 0.2 end
+            end)
             callback(state, btn)
         end)
         return btn
@@ -4637,7 +4714,7 @@ do
     XYZFrame.Size = UDim2.new(0, 240, 0, 32)
     XYZFrame.Position = UDim2.new(0.5, 0, 0, 10)
     XYZFrame.AnchorPoint = Vector2.new(0.5, 0)
-    XYZFrame.BackgroundColor3 = App.UI.Theme.PanelBG
+    XYZFrame.BackgroundColor3 = App.UI.Theme.Background
     XYZFrame.BackgroundTransparency = 0.15
     XYZFrame.BorderSizePixel = 0
     XYZFrame.Visible = false
@@ -4711,16 +4788,16 @@ do
                 local pos = hrp.Position
                 XYZLabel.Text = string.format("X: %.1f  | Y: %.1f  |  Z: %.1f", pos.X, pos.Y, pos.Z)
             else
-                XYZLabel.Text = "Waiting RootPart..."
+                XYZLabel.Text = "Waiting for RootPart..."
             end
         else
-            XYZLabel.Text = "Character wasnt found"
+            XYZLabel.Text = "Character not found"
         end
     end))
 
     local pathConnection
     local pathIndicator
-    local btnPath = createDevButton("Пути", function() end)
+    local btnPath = createDevButton("ways", function() end)
     btnPath.MouseButton1Click:Connect(function()
         if pathConnection then return end
         btnPath.Text = "Waiting Click..."
@@ -4749,15 +4826,15 @@ do
         pathConnection = App.State.Mouse.Button1Down:Connect(function()
             local target = App.State.Mouse.Target
             if target then
-                print("Название кликнутой детали:", target.Name)
-                print("Полный путь:", target:GetFullName())
+                print("Clicked part name:", target.Name)
+                print("Full path:", target:GetFullName())
                 local model = target:FindFirstAncestorOfClass("Model")
                 if model then
-                    print("Название модели:", model.Name)
-                    if model.Parent then print("Родительская папка:", model.Parent.Name) else print("Родительская папка: (отсутствует)") end
-                else print("Это не модель, просто отдельная деталь.") end
+                    print("Model name:", model.Name)
+                    if model.Parent then print("Parent folder:", model.Parent.Name) else print("Parent folder: (none)") end
+                else print("Not a model, just a single part.") end
                 if pathConnection then pathConnection:Disconnect(); pathConnection = nil end
-                btnPath.Text = "Пути"
+                btnPath.Text = "ways"
                 
                 if pathIndicator then 
                     local tw = App.Services.TweenService:Create(pathIndicator, TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {BackgroundTransparency = 1})
@@ -4771,12 +4848,14 @@ do
         table.insert(App.State.scriptConnections, pathConnection)
     end)
 
-    createDevToggle("Your Vehicle", App.State.settings.showTeamVehicles, function(state)
-        if App.State.uiUpdaters.showTeamVehicles then App.State.uiUpdaters.showTeamVehicles(state) else App.State.settings.showTeamVehicles = state end
-    end)
+    if App.State.isWarTycoon then
+        createDevToggle("my vehicle", App.State.settings.showTeamVehicles, function(state)
+            if App.State.uiUpdaters.showTeamVehicles then App.State.uiUpdaters.showTeamVehicles(state) else App.State.settings.showTeamVehicles = state end
+        end)
+    end
 
     createDevButton("Moondex", function()
-        warn("[Moondex] Remote loadstring(HttpGet) disabled for security. Use built-in 'Paths' inspector or local summary below.")
+        warn("[Moondex] Remote loadstring(HttpGet) disabled for security. Use built-in 'ways' inspector or local summary below.")
         if App.UI.sendBindNotification then
             App.UI.sendBindNotification("Remote Moondex disabled (see console)", "red", 4)
         end
@@ -6410,7 +6489,7 @@ do
                 App.UI.Windows.DevPassWindow.Size = UDim2.new(0, 0, 0, 0)
             end
             App.Services.TweenService:Create(App.UI.Windows.DevPassModal, TweenInfo.new(0.3), {BackgroundTransparency = 0.7}):Play()
-            App.Services.TweenService:Create(App.UI.Windows.DevPassWindow, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = UDim2.new(0, 220, 0, 110)}):Play()
+            App.Services.TweenService:Create(App.UI.Windows.DevPassWindow, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = UDim2.new(0, 220, 0, 84)}):Play()
             
             task.delay(0.05, function() App.UI.Windows.DPInput:CaptureFocus() end)
         end
@@ -8114,8 +8193,26 @@ do
                 end
                 -- Keep the game's vehicle reticle visible while the custom overlay is hidden.
                 pcall(suppressCachedCrosshairs, not isInVehicle)
-                -- Custom Crosshair must never control the system mouse or MouseBehavior.
-                -- Roblox keeps full ownership of the normal RMB camera-drag interaction.
+                -- Hide only the cursor icon while the mouse is locked to the center in first person
+                -- (the game's own cursor would be drawn on top of the custom reticle). MouseBehavior is never changed.
+                local menuOpen = App.UI.Frame and App.UI.Frame.Visible
+                local wantHideIcon = showCustomCrosshair and targetAlpha == 1 and not menuOpen
+                    and App.Services.UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
+                if wantHideIcon then
+                    if not mouseIconForcedHidden then
+                        mouseIconForcedHidden = true
+                        savedMouseIconEnabled = App.Services.UserInputService.MouseIconEnabled
+                    end
+                    if App.Services.UserInputService.MouseIconEnabled then
+                        pcall(function() App.Services.UserInputService.MouseIconEnabled = false end)
+                    end
+                elseif mouseIconForcedHidden then
+                    mouseIconForcedHidden = false
+                    local restoreEnabled = savedMouseIconEnabled
+                    if restoreEnabled == nil then restoreEnabled = true end
+                    savedMouseIconEnabled = nil
+                    pcall(function() App.Services.UserInputService.MouseIconEnabled = restoreEnabled end)
+                end
             else
                 currentAlpha = 0
                 if next(hiddenCrosshairObjs) ~= nil or next(hiddenCrosshairGuis) ~= nil or mouseIconForcedHidden or mouseIconForcedVisible or savedMouseBehavior ~= nil then
@@ -8401,6 +8498,23 @@ do
     local wasNativeFovControl = false
     local previousFovContext = "normal"
     local lastScriptFov = nil
+    local fovUIS = game:GetService("UserInputService")
+    local lastZoomInputTime = 0
+    local nativeZoomLatchUntil = 0
+    local forceExitUntil = 0
+    table.insert(App.State.scriptConnections, fovUIS.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseWheel then lastZoomInputTime = tick() end
+    end))
+    table.insert(App.State.scriptConnections, fovUIS.InputBegan:Connect(function(input)
+        if input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then
+            -- Second Shift press while the game owns zoom = leaving the scope: take FOV back immediately and animate to custom.
+            if wasNativeFovControl then
+                forceExitUntil = tick() + 0.7
+                nativeZoomLatchUntil = 0
+            end
+            lastZoomInputTime = tick()
+        end
+    end))
     local lastSeatPart = nil
     local seatTransitionUntil = 0
     local wasCharacterUnavailable = false
@@ -8458,6 +8572,8 @@ do
         end
         if not humanoidAlive then
             wasCharacterUnavailable = true
+            nativeZoomLatchUntil = 0
+            forceExitUntil = 0
             wasNativeFovControl = false
             previousFovContext = "normal"
             lastScriptFov = nil
@@ -8594,6 +8710,8 @@ do
                 wasNativeFovControl = false
                 previousFovContext = "normal"
                 lastScriptFov = nil
+                nativeZoomLatchUntil = 0
+                forceExitUntil = 0
                 fovAnimFrom = nil
                 fovAnimStart = 0
                 fovAnimEnd = 0
@@ -8606,6 +8724,20 @@ do
             -- neutral FOV and the configured FOV can represent a genuine zoom-in.
             local zoomThreshold = math.min(targetFov, 70) - 3
             local gameIsActuallyZooming = not inSeatTransition and curFov < zoomThreshold
+            -- Zoom started by the player (Shift / mouse wheel): if the game moved FOV below what we last set, let it own FOV.
+            local zoomInputHeld = fovUIS:IsKeyDown(Enum.KeyCode.LeftShift) or fovUIS:IsKeyDown(Enum.KeyCode.RightShift)
+            if zoomInputHeld then lastZoomInputTime = now end
+            if (canVehicleZoom or canGunZoom) and not inSeatTransition and (now - lastZoomInputTime) < 0.6 then
+                local base = lastScriptFov or targetFov
+                if curFov < base - 0.3 or curFov < targetFov - 0.3 and wasNativeFovControl then
+                    gameIsActuallyZooming = true
+                    nativeZoomLatchUntil = now + 2.5
+                end
+            end
+            if not gameIsActuallyZooming and wasNativeFovControl and now < nativeZoomLatchUntil and curFov < targetFov - 0.3 and (canVehicleZoom or canGunZoom) then
+                gameIsActuallyZooming = true
+            end
+            if now < forceExitUntil then gameIsActuallyZooming = false end
             local nativeVehicleZoom = canVehicleZoom and gameIsActuallyZooming
             local nativeGunZoom = not nativeVehicleZoom and canGunZoom and gameIsActuallyZooming
             local nativeControl = nativeVehicleZoom or nativeGunZoom
@@ -9327,7 +9459,7 @@ modScope:trackConn(App.Services.RunService.Heartbeat:Connect(function()
                 local hrp = char:FindFirstChild("HumanoidRootPart")
                 local hum = char:FindFirstChildOfClass("Humanoid")
                 local isValidTarget = hrp and hrp:IsA("BasePart") and hum and hum.Health > 0
-                    and (not App.State.settings.teamCheck or player.Team ~= App.State.LocalPlayer.Team)
+                    and (not App.State.settings.teamCheck or App.State.LocalPlayer.Team == nil or player.Team ~= App.State.LocalPlayer.Team)
                     and not App.State.settings.whitelist[player.Name]
 
                 if isValidTarget then
@@ -9444,7 +9576,7 @@ do
                             aCached = nil
                         end
                     end
-                    if aCached and aCached.hum.Health > 0 and (not App.State.settings.teamCheck or App.State.activeTarget.Team ~= App.State.LocalPlayer.Team) then
+                    if aCached and aCached.hum.Health > 0 and (not App.State.settings.teamCheck or App.State.LocalPlayer.Team == nil or App.State.activeTarget.Team ~= App.State.LocalPlayer.Team) then
                         local pos, onScreen = App.State.Camera:WorldToViewportPoint(aCached.head.Position)
                         if onScreen and pos.Z > 0 then
                             local dist = (mouseLoc - Vector2.new(pos.X, pos.Y)).Magnitude
@@ -9474,7 +9606,7 @@ do
                                 end
                             end
                             if cached and cached.hum.Health > 0 then
-                                if not App.State.settings.teamCheck or player.Team ~= App.State.LocalPlayer.Team then
+                                if not App.State.settings.teamCheck or App.State.LocalPlayer.Team == nil or player.Team ~= App.State.LocalPlayer.Team then
                                     local pos, onScreen = App.State.Camera:WorldToViewportPoint(cached.head.Position)
                                     if onScreen and pos.Z > 0 then
                                         local dist = (mouseLoc - Vector2.new(pos.X, pos.Y)).Magnitude
@@ -9687,7 +9819,8 @@ do
                 App.UI.ToggleMenu()
             end
             if input.KeyCode == Enum.KeyCode.Delete then App.Core_Unload() end
-            if App.State.execState.isDown(input) and App.State.settings.clickTp then
+        end
+        if not gpe and App.State.execState.isDown(input) and App.State.settings.clickTp and App.State.Camera then
                 local char = App.State.LocalPlayer.Character
                 if char and char:FindFirstChild("HumanoidRootPart") then
                     local tapPos = (App.State.execState.isMobile and input.UserInputType == Enum.UserInputType.Touch) and Vector2.new(input.Position.X, input.Position.Y) or App.Services.UserInputService:GetMouseLocation()
@@ -9718,7 +9851,6 @@ do
                     end
                 end
             end
-        end
     end))
 end
 
@@ -10529,7 +10661,7 @@ modScope:trackRenderStep(espBindId)
             local pDist = rPos and (App.State.Camera.CFrame.Position - rPos).Magnitude or math.huge
             local withinMaxDist = App.State.isWarTycoon or (pDist <= (App.State.settings.espMaxDist or 1500))
 
-            if withinMaxDist and rPart and char:FindFirstChild("Head") and char:FindFirstChild("Humanoid") and char.Humanoid.Health > 0 and (not App.State.settings.teamCheck or player.Team ~= App.State.LocalPlayer.Team) and (player.Team == nil or string.lower(player.Team.Name) ~= "loading") then
+            if withinMaxDist and rPart and char:FindFirstChild("Head") and char:FindFirstChild("Humanoid") and char.Humanoid.Health > 0 and (not App.State.settings.teamCheck or App.State.LocalPlayer.Team == nil or player.Team ~= App.State.LocalPlayer.Team) and (player.Team == nil or string.lower(player.Team.Name) ~= "loading") then
                 local tColor = player.Team and player.Team.TeamColor.Color or Color3.fromRGB(255, 60, 60)
                 local tName = player.Team and player.Team.Name or "No Team"
 
@@ -12105,7 +12237,7 @@ do
         local center = Vector2.new(App.State.Camera.ViewportSize.X / 2, App.State.Camera.ViewportSize.Y / 2)
         
         for _, plr in ipairs(App.Services.Players:GetPlayers()) do
-            if plr ~= App.State.LocalPlayer and plr.Character and (not App.State.settings.teamCheck or plr.Team ~= App.State.LocalPlayer.Team) and not App.State.settings.whitelist[plr.Name] then
+            if plr ~= App.State.LocalPlayer and plr.Character and (not App.State.settings.teamCheck or App.State.LocalPlayer.Team == nil or plr.Team ~= App.State.LocalPlayer.Team) and not App.State.settings.whitelist[plr.Name] then
                 local head = plr.Character:FindFirstChild("Head")
                 local hum = plr.Character:FindFirstChildOfClass("Humanoid")
                 
