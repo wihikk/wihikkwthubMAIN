@@ -1,5 +1,4 @@
---!nocheck
--- WT 1.9.0 | Модульная однофайловая сборка (App Registry + UI Factories + Deduplicated Modules)
+--WT 1.9.4 
 local App = {
     Services = {},
     State = {
@@ -589,7 +588,6 @@ App.State.preflight = {
     hasHookMetamethod = (type(hookmetamethod) == "function" and type(newcclosure) == "function" and type(getnamecallmethod) == "function" and type(setnamecallmethod) == "function" and type(checkcaller) == "function"),
     hasGethui = type(gethui) == "function",
     hasHttpGet = (type(game.HttpGet) == "function"),
-    hasFireProximityPrompt = type(fireproximityprompt) == "function",
     hasSynProtectGui = (sharedEnv ~= nil and type(sharedEnv.syn) == "table" and type(sharedEnv.syn.protect_gui) == "function"),
 }
 if not App.State.preflight.hasFileApi then
@@ -651,6 +649,21 @@ App.State.execState.isFriend = function(plr, onResolved)
     return false
 end
 App.State.execState.mobileScale = App.State.execState.isMobile and math.clamp(math.min(App.State.Camera.ViewportSize.X / 740, App.State.Camera.ViewportSize.Y / 680), 0.45, 0.85) or 1
+App.State.execState.triggerPrompt = function(prompt)
+    if not prompt or not prompt.Parent or not prompt.Enabled then return end
+    local key = (prompt.KeyboardKeyCode and prompt.KeyboardKeyCode ~= Enum.KeyCode.Unknown) and prompt.KeyboardKeyCode or Enum.KeyCode.E
+    local holdTime = math.max(tonumber(prompt.HoldDuration) or 0, 0.05)
+    local vim = App.Services.VirtualInputManager
+    if vim then
+        pcall(function() vim:SendKeyEvent(true, key, false, game) end)
+    end
+    pcall(function() prompt:InputHoldBegin() end)
+    task.wait(holdTime + 0.05)
+    pcall(function() prompt:InputHoldEnd() end)
+    if vim then
+        pcall(function() vim:SendKeyEvent(false, key, false, game) end)
+    end
+end
 App.State.execState.isDown = function(input)
     return input.UserInputType == Enum.UserInputType.MouseButton1 or (App.State.execState.isMobile and input.UserInputType == Enum.UserInputType.Touch)
 end
@@ -5628,10 +5641,6 @@ do
                                         if App.UI.sendBindNotification then App.UI.sendBindNotification("You already have this weapon") end
                                         return
                                     end
-                                    if not fireproximityprompt then
-                                        if App.UI.sendBindNotification then App.UI.sendBindNotification("Executor missing fireproximityprompt") end
-                                        return
-                                    end
                                     if App.UI.sendBindNotification then App.UI.sendBindNotification("Weapon found, teleporting!") end
                                     local deadline = os.clock() + 5
                                     while App.State.isScriptActive and isCurrentGen() and os.clock() < deadline do
@@ -5643,7 +5652,11 @@ do
                                         local targetCF = pParent and (pParent:IsA("BasePart") and pParent.CFrame or (pParent:IsA("Attachment") and pParent.WorldCFrame) or (pParent:IsA("Model") and pParent:GetPivot()))
                                         if targetCF then hrp.CFrame = targetCF + Vector3.new(0, 2, 0) end
                                         hrp.AssemblyLinearVelocity = Vector3.zero
-                                        pcall(fireproximityprompt, foundPrompt)
+                                        if fireproximityprompt then
+                                            pcall(fireproximityprompt, foundPrompt)
+                                        else
+                                            App.State.execState.triggerPrompt(foundPrompt)
+                                        end
                                         task.wait(0.05)
                                     end
                                     task.wait(0.1)
@@ -9095,13 +9108,7 @@ local function triggerPromptBurst(prompt, settingKey, count, interval)
         if not App.State.isScriptActive then break end
         if settingKey and not App.State.settings[settingKey] then break end
         if not prompt.Parent or not prompt.Enabled then break end
-        if fireproximityprompt then
-            pcall(fireproximityprompt, prompt)
-        else
-            pcall(function() prompt:InputHoldBegin() end)
-            task.wait(0.05)
-            pcall(function() prompt:InputHoldEnd() end)
-        end
+        App.State.execState.triggerPrompt(prompt)
         if i < count then
             task.wait(interval)
         end
@@ -9948,11 +9955,7 @@ end))
                                             end
                                             hrp.CFrame = mainPartForTarget.CFrame + Vector3.new(0, 3, 0)
                                             hrp.AssemblyLinearVelocity = Vector3.zero
-                                            if fireproximityprompt then
-                                                pcall(fireproximityprompt, prompt)
-                                            else
-                                                triggerPromptBurst(prompt, "autoAirdrop", 2, 0.1)
-                                            end
+                                            App.State.execState.triggerPrompt(prompt)
                                             task.wait(0.15)
                                             if not targetObj:IsDescendantOf(workspace) or not prompt:IsDescendantOf(workspace) or not prompt.Enabled then
                                                 pickedUp = true
