@@ -906,12 +906,32 @@ App.State.execState.getSideWindowPos = function(yOff, h)
         return UDim2.new(0, App.UI.Frame.Position.X.Offset + App.UI.Frame.Size.X.Offset + 15, 0, App.UI.Frame.Position.Y.Offset + (yOff or 0))
     end
 end
+-- Layout of the side windows next to the menu (stack[1] = newest window):
+--   1 window : big (373)
+--   2 windows: two equal halves of the menu (newest on top)
+--   3 windows: three equal windows, newest on top, previous in the middle, oldest at the bottom
+App.State.execState.getSideSlotFor = function(index, count)
+    local menuH = App.State.execState.isMobile and 500 or 600
+    if count >= 3 then
+        -- three equal windows, centered on the menu with a small margin top and bottom
+        local gap = 12
+        local h = math.floor((menuH - 40) / 3)
+        local startY = math.floor((menuH - (h * 3 + gap * 2)) / 2)
+        return startY + (index - 1) * (h + gap), h
+    end
+    if count == 2 then
+        -- two equal halves of the menu, the lower one reaches the bottom edge
+        local gap = 10
+        local h = math.floor((menuH - gap) / 2)
+        return (index - 1) * (h + gap), h
+    end
+    return 0, 373
+end
 App.State.execState.getSideWindowSlot = function(win)
     local stack = App.State.execState.sideWindowStack
     for i, entry in ipairs(stack) do
         if entry.win == win then
-            if i == 1 then return 0, 373 end
-            return 383, 190
+            return App.State.execState.getSideSlotFor(i, #stack)
         end
     end
     return 0, 373
@@ -925,6 +945,25 @@ App.State.execState.placeSideWindow = function(win, yOff, h)
     end
     win.Position = App.State.execState.getSideWindowPos(yOff, h)
 end
+App.State.execState.relayoutSideWindows = function(skipWin)
+    local stack = App.State.execState.sideWindowStack
+    for i, entry in ipairs(stack) do
+        local w = entry.win
+        if w and w ~= skipWin and w.Visible then
+            local sy, sh = App.State.execState.getSideSlotFor(i, #stack)
+            local tw = App.Services.TweenService:Create(
+                w,
+                TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+                {
+                    Position = App.State.execState.getSideWindowPos(sy, sh),
+                    Size = UDim2.new(0, 346, 0, sh)
+                }
+            )
+            table.insert(App.State.activeTweens, tw)
+            tw:Play()
+        end
+    end
+end
 App.State.execState.openSideWindow = function(key, win, closeFn)
     local stack = App.State.execState.sideWindowStack
     for i = #stack, 1, -1 do
@@ -932,34 +971,21 @@ App.State.execState.openSideWindow = function(key, win, closeFn)
             table.remove(stack, i)
         end
     end
-    while #stack >= 2 do
+    while #stack >= 3 do
         local evicted = table.remove(stack)
         if evicted and evicted.closeFn then
             pcall(evicted.closeFn)
         end
     end
-    if #stack == 1 then
-        local prevTop = stack[1]
-        if prevTop and prevTop.win and prevTop.win.Visible then
-            local twShift = App.Services.TweenService:Create(
-                prevTop.win,
-                TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
-                {
-                    Position = App.State.execState.getSideWindowPos(383, 190),
-                    Size = UDim2.new(0, 346, 0, 190)
-                }
-            )
-            table.insert(App.State.activeTweens, twShift)
-            twShift:Play()
-        end
-    end
     table.insert(stack, 1, { key = key, win = win, closeFn = closeFn })
+    local sy, sh = App.State.execState.getSideSlotFor(1, #stack)
     if not win.Visible then
         win.Visible = true
-        win.Size = UDim2.new(0, 0, 0, 373)
+        win.Size = UDim2.new(0, 0, 0, sh)
     end
-    win.Position = App.State.execState.getSideWindowPos(0, 373)
-    local tw = App.Services.TweenService:Create(win, TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Size = UDim2.new(0, 346, 0, 373)})
+    win.Position = App.State.execState.getSideWindowPos(sy, sh)
+    App.State.execState.relayoutSideWindows(win)
+    local tw = App.Services.TweenService:Create(win, TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Size = UDim2.new(0, 346, 0, sh)})
     table.insert(App.State.activeTweens, tw)
     tw:Play()
 end
@@ -968,7 +994,8 @@ App.State.execState.closeSideWindow = function(key, win, isOpenFn)
     local curH = (win and win.Size.Y.Offset > 0) and win.Size.Y.Offset or 373
     for i = #stack, 1, -1 do
         if stack[i].key == key then
-            curH = (i == 1) and 373 or 190
+            local _, h = App.State.execState.getSideSlotFor(i, #stack)
+            curH = h
             table.remove(stack, i)
         end
     end
@@ -982,21 +1009,7 @@ App.State.execState.closeSideWindow = function(key, win, isOpenFn)
             end
         end)
     end
-    if #stack == 1 then
-        local topEntry = stack[1]
-        if topEntry and topEntry.win and topEntry.win.Visible then
-            local twPromote = App.Services.TweenService:Create(
-                topEntry.win,
-                TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
-                {
-                    Position = App.State.execState.getSideWindowPos(0, 373),
-                    Size = UDim2.new(0, 346, 0, 373)
-                }
-            )
-            table.insert(App.State.activeTweens, twPromote)
-            twPromote:Play()
-        end
-    end
+    App.State.execState.relayoutSideWindows(win)
 end
 do
     local lower = string.lower(App.State.execState.name)
