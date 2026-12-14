@@ -1,4 +1,4 @@
---WT 1.9.4 
+-- v1.9.5
 local App = {
     Services = {},
     State = {
@@ -75,26 +75,79 @@ end
 local sharedEnv, sharedEnvErr = getSharedEnvOnce()
 local myVersion = 0
 local myGenToken = nil
+local mySeq = 0
+local lifecycleAborted = false
+local lc = nil
 if sharedEnv then
-    if sharedEnv.PlayerScriptUnload then
-        pcall(sharedEnv.PlayerScriptUnload)
-        sharedEnv.PlayerScriptUnload = nil
+    lc = sharedEnv.__PS_Lifecycle
+    if type(lc) ~= "table" then
+        lc = { seq = 0, latestSeq = 0, busy = false, unloading = false, unloadingToken = nil, ownerSeq = nil, ownerToken = nil }
+        sharedEnv.__PS_Lifecycle = lc
     end
-    if type(sharedEnv.PlayerScriptUnloaders) == "table" then
-        for _, unloader in pairs(sharedEnv.PlayerScriptUnloaders) do
-            pcall(unloader)
+    lc.seq = (tonumber(lc.seq) or 0) + 1
+    mySeq = lc.seq
+    lc.latestSeq = mySeq
+
+    -- Single-flight barrier: wait for any concurrent startup or active unload to finish
+    while lc.busy or lc.unloading do
+        if lc.latestSeq ~= mySeq then
+            lifecycleAborted = true
+            break
         end
-        sharedEnv.PlayerScriptUnloaders = {}
-    else
-        sharedEnv.PlayerScriptUnloaders = {}
+        task.wait(0.02)
     end
-    myVersion = (tonumber(sharedEnv.PlayerScriptVersion) or 0) + 1
-    myGenToken = tostring(myVersion) .. "_" .. tostring(math.floor((os.clock() or 0) * 1000000)) .. "_" .. tostring(math.random(100000, 999999))
-    sharedEnv.PlayerScriptVersion = myVersion
-    sharedEnv.PlayerScriptGenToken = myGenToken
+    if not lifecycleAborted and lc.latestSeq ~= mySeq then
+        lifecycleAborted = true
+    end
+
+    if not lifecycleAborted then
+        lc.busy = true
+        local okHandoff, errHandoff = xpcall(function()
+            local prevUnload = sharedEnv.PlayerScriptUnload
+            if type(prevUnload) == "function" then
+                pcall(prevUnload)
+                sharedEnv.PlayerScriptUnload = nil
+            end
+            if type(sharedEnv.PlayerScriptUnloaders) == "table" then
+                local list = {}
+                for k, unloader in pairs(sharedEnv.PlayerScriptUnloaders) do
+                    if type(unloader) == "function" then
+                        table.insert(list, { key = k, fn = unloader })
+                    end
+                end
+                for _, item in ipairs(list) do
+                    pcall(item.fn)
+                end
+                sharedEnv.PlayerScriptUnloaders = {}
+            else
+                sharedEnv.PlayerScriptUnloaders = {}
+            end
+            -- Ensure any async unload phase (e.g. 0.35s fade-out) has fully completed
+            while lc.unloading do
+                task.wait(0.02)
+            end
+            if lc.latestSeq ~= mySeq then
+                lifecycleAborted = true
+                return
+            end
+            myVersion = mySeq
+            myGenToken = tostring(myVersion) .. "_" .. tostring(math.floor((os.clock() or 0) * 1000000)) .. "_" .. tostring(math.random(100000, 999999))
+            sharedEnv.PlayerScriptVersion = myVersion
+            sharedEnv.PlayerScriptGenToken = myGenToken
+            lc.ownerSeq = myVersion
+            lc.ownerToken = myGenToken
+        end, function(e)
+            return (debug and debug.traceback) and debug.traceback(tostring(e), 2) or tostring(e)
+        end)
+        lc.busy = false
+        if not okHandoff then
+            warn("[lifecycle] handoff error: " .. tostring(errHandoff))
+            lifecycleAborted = true
+        end
+    end
 end
-App.State.startupCancelled = false
-App.State.isScriptActive = (sharedEnv ~= nil)
+App.State.startupCancelled = lifecycleAborted
+App.State.isScriptActive = (sharedEnv ~= nil and not lifecycleAborted)
 
 local function isCurrentGen()
     if App.State.startupCancelled or App.State.isScriptActive == false then return false end
@@ -407,8 +460,10 @@ end
 
 -- === MODULE: core/lifecycle.lua ===
 do
-if not sharedEnv then
-    warn("[preflight] fatal: " .. tostring(sharedEnvErr or "getgenv unavailable") .. "; aborting startup")
+if not sharedEnv or lifecycleAborted then
+    if not sharedEnv then
+        warn("[preflight] fatal: " .. tostring(sharedEnvErr or "getgenv unavailable") .. "; aborting startup")
+    end
     return
 end
 
@@ -418,12 +473,21 @@ end
 
 local earlyUnloadRan = false
 local function startupSafeUnload()
-    if App.Core_Unload and App.State.isLoaded then
+    if App.Core_Unload and (App.State.isLoaded or App.State.isUnloading) then
         App.Core_Unload()
         return
     end
-    if earlyUnloadRan then return end
+    if earlyUnloadRan then
+        while lc and lc.unloading and lc.unloadingToken == myGenToken do
+            task.wait(0.02)
+        end
+        return
+    end
     earlyUnloadRan = true
+    if lc then
+        lc.unloading = true
+        lc.unloadingToken = myGenToken
+    end
     App.State.startupCancelled = true
     App.State.isScriptActive = false
     App.State.isLoaded = false
@@ -473,10 +537,17 @@ local function startupSafeUnload()
         end
         if App.State.activeTweens then table.clear(App.State.activeTweens) end
     end)
-    pcall(function() if App.UI.ScreenGui then App.UI.ScreenGui:Destroy() end end)
-    pcall(function() if App.UI.StatsGui then App.UI.StatsGui:Destroy() end end)
-    pcall(function() if App.UI.NotifGui then App.UI.NotifGui:Destroy() end end)
-    pcall(function() if App.Drawing.drawGui then App.Drawing.drawGui:Destroy() end end)
+    pcall(function() if App.UI.ScreenGui and App.UI.ScreenGui:GetAttribute("__PS_UIOwner") == myGenToken then App.UI.ScreenGui:Destroy() end end)
+    pcall(function() if App.UI.StatsGui and App.UI.StatsGui:GetAttribute("__PS_UIOwner") == myGenToken then App.UI.StatsGui:Destroy() end end)
+    pcall(function() if App.UI.NotifGui and App.UI.NotifGui:GetAttribute("__PS_UIOwner") == myGenToken then App.UI.NotifGui:Destroy() end end)
+    pcall(function() if App.Drawing.drawGui and App.Drawing.drawGui:GetAttribute("__PS_UIOwner") == myGenToken then App.Drawing.drawGui:Destroy() end end)
+    if sharedEnv and type(sharedEnv.PlayerScriptUnloaders) == "table" then
+        sharedEnv.PlayerScriptUnloaders["startup_" .. tostring(myVersion)] = nil
+    end
+    if lc and lc.unloadingToken == myGenToken then
+        lc.unloading = false
+        lc.unloadingToken = nil
+    end
 end
 
 App.startupSafeUnload = startupSafeUnload
@@ -485,18 +556,35 @@ sharedEnv.PlayerScriptUnloaders[myStartupUnloaderId] = startupSafeUnload
 sharedEnv.PlayerScriptUnload = startupSafeUnload
 
 
+local KNOWN_GUI_NAMES = {
+    CustomOverlayMenu = true,
+    CustomStatsOverlay = true,
+    CustomNotifOverlay = true,
+    CustomDrawingAdapter = true,
+}
+local function isLegacyOwnedGui(ui)
+    if not KNOWN_GUI_NAMES[ui.Name] then return false end
+    if ui.ResetOnSpawn ~= false then return false end
+    if ui.Name == "CustomOverlayMenu" then
+        return ui.IgnoreGuiInset == true and (ui:FindFirstChildOfClass("Frame") ~= nil)
+    elseif ui.Name == "CustomDrawingAdapter" then
+        return ui.IgnoreGuiInset == true and ui.DisplayOrder >= 999999
+    else
+        return ui:FindFirstChildOfClass("Frame") ~= nil
+    end
+end
 local function killOldGuis(parent)
+    if not parent then return end
     pcall(function()
         for _, ui in ipairs(parent:GetChildren()) do
             if ui:IsA("ScreenGui") then
-                local hasMark = false
-                for _, desc in ipairs(ui:GetDescendants()) do
-                    if desc:IsA("TextLabel") and desc.Text == "made by wihikk" then
-                        hasMark = true
-                        break
+                local owner = ui:GetAttribute("__PS_UIOwner")
+                local marker = ui:GetAttribute("__PS_AppMarker")
+                if owner ~= nil then
+                    if owner ~= myGenToken and (marker == "WT_PlayerScript" or KNOWN_GUI_NAMES[ui.Name]) then
+                        ui:Destroy()
                     end
-                end
-                if hasMark or ui.Name == "CustomOverlayMenu" or ui.Name == "CustomStatsOverlay" or ui.Name == "CustomNotifOverlay" then
+                elseif isLegacyOwnedGui(ui) then
                     ui:Destroy()
                 end
             end
@@ -649,10 +737,10 @@ App.State.execState.isFriend = function(plr, onResolved)
     return false
 end
 App.State.execState.mobileScale = App.State.execState.isMobile and math.clamp(math.min(App.State.Camera.ViewportSize.X / 740, App.State.Camera.ViewportSize.Y / 680), 0.45, 0.85) or 1
-App.State.execState.triggerPrompt = function(prompt)
+App.State.execState.triggerPrompt = function(prompt, extraHold)
     if not prompt or not prompt.Parent or not prompt.Enabled then return end
     local key = (prompt.KeyboardKeyCode and prompt.KeyboardKeyCode ~= Enum.KeyCode.Unknown) and prompt.KeyboardKeyCode or Enum.KeyCode.E
-    local holdTime = math.max(tonumber(prompt.HoldDuration) or 0, 0.05)
+    local holdTime = math.max(tonumber(prompt.HoldDuration) or 0, 0.05) + (tonumber(extraHold) or 0)
     local vim = App.Services.VirtualInputManager
     if vim then
         pcall(function() vim:SendKeyEvent(true, key, false, game) end)
@@ -1026,7 +1114,10 @@ do
     local drawGui = Instance.new("ScreenGui")
     App.Drawing.drawGui = drawGui
     drawGui.Name = "CustomDrawingAdapter"
-    pcall(function() drawGui:SetAttribute("__PS_UIOwner", myGenToken) end)
+    pcall(function()
+        drawGui:SetAttribute("__PS_UIOwner", myGenToken)
+        drawGui:SetAttribute("__PS_AppMarker", "WT_PlayerScript")
+    end)
     drawGui.IgnoreGuiInset = true
     drawGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     pcall(function() if sharedEnv and sharedEnv.syn and sharedEnv.syn.protect_gui then sharedEnv.syn.protect_gui(drawGui) end end)
@@ -1411,7 +1502,10 @@ end
 
     App.UI.ScreenGui = Instance.new("ScreenGui")
     App.UI.ScreenGui.Name = "CustomOverlayMenu"
-    pcall(function() App.UI.ScreenGui:SetAttribute("__PS_UIOwner", myGenToken) end)
+    pcall(function()
+        App.UI.ScreenGui:SetAttribute("__PS_UIOwner", myGenToken)
+        App.UI.ScreenGui:SetAttribute("__PS_AppMarker", "WT_PlayerScript")
+    end)
     App.UI.ScreenGui.ResetOnSpawn = false
     App.UI.ScreenGui.IgnoreGuiInset = true
     App.UI.ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -1420,7 +1514,10 @@ end
 
     App.UI.StatsGui = Instance.new("ScreenGui")
     App.UI.StatsGui.Name = "CustomStatsOverlay"
-    pcall(function() App.UI.StatsGui:SetAttribute("__PS_UIOwner", myGenToken) end)
+    pcall(function()
+        App.UI.StatsGui:SetAttribute("__PS_UIOwner", myGenToken)
+        App.UI.StatsGui:SetAttribute("__PS_AppMarker", "WT_PlayerScript")
+    end)
     App.UI.StatsGui.ResetOnSpawn = false
     App.UI.StatsGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     pcall(function() if sharedEnv and sharedEnv.syn and sharedEnv.syn.protect_gui then sharedEnv.syn.protect_gui(App.UI.StatsGui) end end)
@@ -1428,7 +1525,10 @@ end
 
     App.UI.NotifGui = Instance.new("ScreenGui")
     App.UI.NotifGui.Name = "CustomNotifOverlay"
-    pcall(function() App.UI.NotifGui:SetAttribute("__PS_UIOwner", myGenToken) end)
+    pcall(function()
+        App.UI.NotifGui:SetAttribute("__PS_UIOwner", myGenToken)
+        App.UI.NotifGui:SetAttribute("__PS_AppMarker", "WT_PlayerScript")
+    end)
     App.UI.NotifGui.ResetOnSpawn = false
     App.UI.NotifGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     pcall(function() if sharedEnv and sharedEnv.syn and sharedEnv.syn.protect_gui then sharedEnv.syn.protect_gui(App.UI.NotifGui) end end)
@@ -4516,7 +4616,13 @@ do
     ToggleBtnStroke.Color = App.UI.Theme.Border
     ToggleBtnStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     App.State.shared.wlBlink = App.UI.addGlowAndBlink(ToggleBtn, UDim.new(0, 4), false, function() return (App.State.shared.wlStateShared and App.State.shared.wlStateShared.wl) and App.UI.Theme.Accent or App.UI.Theme.OffColor end, function() return (App.State.shared.wlStateShared and App.State.shared.wlStateShared.wl) and Color3.fromRGB(0,0,0) or App.UI.Theme.TextMain end)
-    App.UI.Factories.createToggle("No Aimbot on Friends", WhitelistBtnGroup, "noAimbotOnFriends")
+    App.UI.Factories.createToggle("No Aimbot on Friends", WhitelistBtnGroup, "noAimbotOnFriends", function()
+        if App.UI.updatePlayerRow then
+            for _, plr in ipairs(App.Services.Players:GetPlayers()) do
+                pcall(function() App.UI.updatePlayerRow(plr.Name) end)
+            end
+        end
+    end)
 
     local shell = App.UI.Factories.createSideWindowShell({
         name = "WhitelistMenu",
@@ -4587,13 +4693,24 @@ do
                 whitelistRows[playerName] = row
                 row.Btn.MouseButton1Click:Connect(function()
                     pcall(function()
+                        local curPlr = App.Services.Players:FindFirstChild(playerName)
+                        local isF = (curPlr and App.State.execState.isFriend(curPlr)) or (row.FriendLbl and row.FriendLbl.Visible == true)
+                        if App.State.settings.noAimbotOnFriends and isF then
+                            if App.UI.sendBindNotification then
+                                App.UI.sendBindNotification("Disable 'No Aimbot on Friends' to unwhitelist a friend")
+                            end
+                            return
+                        end
                         App.State.settings.whitelist[playerName] = not App.State.settings.whitelist[playerName]
                         App.UI.updatePlayerRow(playerName)
                     end)
                 end)
                 if plr then
                     if App.State.execState.isFriend(plr, function(isF)
-                        if isF and row.FriendLbl and row.FriendLbl.Parent then row.FriendLbl.Visible = true end
+                        if isF and row.FriendLbl and row.FriendLbl.Parent then
+                            row.FriendLbl.Visible = true
+                            if App.UI.updatePlayerRow then App.UI.updatePlayerRow(playerName) end
+                        end
                     end) then
                         row.FriendLbl.Visible = true
                     end
@@ -4620,7 +4737,9 @@ do
                     els.StatusLbl.Text = "Offline"
                     els.StatusLbl.TextColor3 = Color3.fromRGB(160, 80, 80)
                 end
-                App.Services.TweenService:Create(els.BtnStroke, TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Transparency = isWl and 0.2 or 1}):Play()
+                local isFriendPlr = (isOnline and plr and App.State.execState.isFriend(plr)) or (els.FriendLbl and els.FriendLbl.Visible == true) or false
+                local isEffectiveWl = isWl or (App.State.settings.noAimbotOnFriends == true and isFriendPlr)
+                App.Services.TweenService:Create(els.BtnStroke, TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Transparency = isEffectiveWl and 0.2 or 1}):Play()
                 els.Btn.BackgroundColor3 = App.UI.Theme.PanelBG
                 els.Btn.BackgroundTransparency = 0
                 els.NameLbl.TextColor3 = App.UI.Theme.TextMain
@@ -5965,16 +6084,39 @@ do
             if App.UI.sendBindNotification then App.UI.sendBindNotification("Failed to check config file", "red") end
             return
         end
-        if not exists then return end
-        local okRead, raw = pcall(readfile, path)
-        if not okRead or type(raw) ~= "string" or raw == "" then
-            warn("[config] cannot read '" .. path .. "' (empty or error): " .. tostring(raw))
-            if App.UI.sendBindNotification then App.UI.sendBindNotification("Failed to read config", "red") end
-            return
+        local function tryReadAndDecode(targetFile)
+            local okR, content = pcall(readfile, targetFile)
+            if not okR or type(content) ~= "string" or content == "" then return false, nil, "empty or unreadable" end
+            local okD, dec = pcall(function() return App.Services.HttpService:JSONDecode(content) end)
+            if not okD or type(dec) ~= "table" then return false, nil, "corrupted JSON" end
+            return true, dec, content
         end
-        local okDec, decoded = pcall(function() return App.Services.HttpService:JSONDecode(raw) end)
-        if not okDec or type(decoded) ~= "table" then
-            warn("[config] '" .. path .. "' is corrupted or invalid JSON")
+        local decoded = nil
+        if exists then
+            local okMain, decMain, rawMain = tryReadAndDecode(path)
+            if okMain then
+                decoded = decMain
+            else
+                warn("[config] main config '" .. path .. "' invalid (" .. tostring(rawMain) .. "), checking backup")
+            end
+        end
+        if not decoded then
+            local bakPath = path .. ".bak"
+            local okBakEx, bakEx = pcall(isfile, bakPath)
+            if okBakEx and bakEx then
+                local okBak, decBak, rawBak = tryReadAndDecode(bakPath)
+                if okBak then
+                    decoded = decBak
+                    if type(writefile) == "function" then
+                        pcall(writefile, path, rawBak)
+                    end
+                    warn("[config] recovered corrupted/missing config from '" .. bakPath .. "'")
+                    if App.UI.sendBindNotification then App.UI.sendBindNotification("Config recovered from .bak", "yellow") end
+                end
+            end
+        end
+        if not decoded then
+            if not exists then return end
             if App.UI.sendBindNotification then App.UI.sendBindNotification("Corrupted config file", "red") end
             return
         end
@@ -6214,21 +6356,122 @@ do
                 if App.UI.sendBindNotification then App.UI.sendBindNotification("Failed to encode config", "red") end
                 return
             end
-            local okWr, wrErr = pcall(writefile, savePath, encoded)
-            if not okWr then
-                warn("[config] save failed: " .. tostring(wrErr))
-                if App.UI.sendBindNotification then App.UI.sendBindNotification("Failed to save config", "red") end
+            local hasWrite = (type(writefile) == "function")
+            local hasRead = (type(readfile) == "function")
+            local hasIsFile = (type(isfile) == "function")
+            local hasDel = (type(delfile) == "function")
+            local hasRename = (type(renamefile) == "function")
+            if not hasWrite or not hasRead then
+                warn("[config] transactional save unavailable (requires writefile & readfile)")
+                if App.UI.sendBindNotification then App.UI.sendBindNotification("File API unavailable for safe save", "red") end
                 return
             end
-            if type(readfile) == "function" then
-                local okRb, rbData = pcall(readfile, savePath)
-                if not okRb or rbData ~= encoded then
-                    warn("[config] save readback mismatch for '" .. savePath .. "'")
-                    if App.UI.sendBindNotification then App.UI.sendBindNotification("Save verification failed", "red") end
+
+            local tmpPath = savePath .. ".tmp"
+            local bakPath = savePath .. ".bak"
+
+            -- Step 1: Write to temporary file and verify readback before touching main config
+            local okTmp, tmpErr = pcall(writefile, tmpPath, encoded)
+            if not okTmp then
+                warn("[config] failed writing temp file '" .. tmpPath .. "': " .. tostring(tmpErr))
+                if App.UI.sendBindNotification then App.UI.sendBindNotification("Failed to write temp config", "red") end
+                return
+            end
+            local okTmpRead, tmpData = pcall(readfile, tmpPath)
+            if not okTmpRead or tmpData ~= encoded then
+                warn("[config] temp file verification failed for '" .. tmpPath .. "'")
+                if hasDel then pcall(delfile, tmpPath) end
+                if App.UI.sendBindNotification then App.UI.sendBindNotification("Temp config verification failed", "red") end
+                return
+            end
+
+            -- Step 2: Back up existing main config if present
+            local mainExisted = false
+            local prevData = nil
+            local hasBackup = false
+            if hasIsFile then
+                local okEx, ex = pcall(isfile, savePath)
+                if okEx and ex then mainExisted = true end
+            end
+            if mainExisted then
+                local okPrev, readPrev = pcall(readfile, savePath)
+                if not okPrev or type(readPrev) ~= "string" then
+                    warn("[config] cannot read existing config for backup: " .. tostring(readPrev))
+                    if hasDel then pcall(delfile, tmpPath) end
+                    if App.UI.sendBindNotification then App.UI.sendBindNotification("Backup read failed; save aborted", "red") end
                     return
                 end
-            else
-                warn("[config] saved '" .. savePath .. "' (readback API unavailable)")
+                prevData = readPrev
+                local okBakWr, bakWrErr = pcall(writefile, bakPath, prevData)
+                local okBakRb, bakRb = false, nil
+                if okBakWr then
+                    okBakRb, bakRb = pcall(readfile, bakPath)
+                end
+                if not okBakWr or not okBakRb or bakRb ~= prevData then
+                    warn("[config] backup verification failed for '" .. bakPath .. "': " .. tostring(bakWrErr))
+                    if hasDel then pcall(delfile, tmpPath) end
+                    if App.UI.sendBindNotification then App.UI.sendBindNotification("Backup failed; save aborted", "red") end
+                    return
+                end
+                hasBackup = true
+            end
+
+            -- Step 3: Commit temp -> main (prefer renamefile if available, otherwise verified writefile)
+            local committed = false
+            if hasRename then
+                if mainExisted and hasDel then
+                    pcall(delfile, savePath)
+                end
+                local okRen = pcall(renamefile, tmpPath, savePath)
+                if okRen then
+                    local okVer, verData = pcall(readfile, savePath)
+                    if okVer and verData == encoded then
+                        committed = true
+                    end
+                end
+            end
+            if not committed then
+                local okWr = pcall(writefile, savePath, encoded)
+                if okWr then
+                    local okVer, verData = pcall(readfile, savePath)
+                    if okVer and verData == encoded then
+                        committed = true
+                    end
+                end
+            end
+            if hasDel and hasIsFile then
+                local okTmpEx, tmpEx = pcall(isfile, tmpPath)
+                if okTmpEx and tmpEx then pcall(delfile, tmpPath) end
+            end
+
+            if not committed then
+                warn("[config] commit failed for '" .. savePath .. "'")
+                if hasBackup and prevData ~= nil then
+                    local restored = false
+                    if hasRename and hasIsFile then
+                        local okBakStill, bakStill = pcall(isfile, bakPath)
+                        if okBakStill and bakStill then
+                            if hasDel then pcall(delfile, savePath) end
+                            pcall(renamefile, bakPath, savePath)
+                            local okRbRest, rbRest = pcall(readfile, savePath)
+                            if okRbRest and rbRest == prevData then restored = true end
+                        end
+                    end
+                    if not restored then
+                        pcall(writefile, savePath, prevData)
+                        local okRbRest, rbRest = pcall(readfile, savePath)
+                        if okRbRest and rbRest == prevData then restored = true end
+                    end
+                    if restored then
+                        if App.UI.sendBindNotification then App.UI.sendBindNotification("Save failed: restored backup", "red") end
+                    else
+                        warn("[config] backup restore verification FAILED; backup kept at '" .. bakPath .. "'")
+                        if App.UI.sendBindNotification then App.UI.sendBindNotification("Save failed! Backup kept at .bak", "red") end
+                    end
+                else
+                    if App.UI.sendBindNotification then App.UI.sendBindNotification("Failed to save config", "red") end
+                end
+                return
             end
             refreshConfigs(true)
         end,
@@ -6656,6 +6899,7 @@ do
 
     task.spawn(function()
         task.wait(0.5)
+        if not isCurrentGen() then return end
         if listfiles and readfile then
             pcall(function()
                 local files = listfiles("")
@@ -7437,29 +7681,7 @@ if not okUIInit then
     App.State.isLoaded = false
     App.State.isScriptActive = false
     warn("[UI Init Error] " .. tostring(errUIInit))
-    if App.Features and App.Features.fovUpdateId then
-        pcall(function() App.Services.RunService:UnbindFromRenderStep(App.Features.fovUpdateId) end)
-    end
-    if App.Features and App.Features.restoreBaseFov then
-        pcall(function() App.Features.restoreBaseFov(false) end)
-    end
-    for _, conn in pairs(App.State.scriptConnections) do
-        pcall(function() conn:Disconnect() end)
-    end
-    table.clear(App.State.scriptConnections)
-    for _, tw in ipairs(App.State.activeTweens) do
-        pcall(function() tw:Cancel() end)
-    end
-    table.clear(App.State.activeTweens)
-    pcall(function() if App.UI.ScreenGui then App.UI.ScreenGui:Destroy() end end)
-    pcall(function() if App.UI.StatsGui then App.UI.StatsGui:Destroy() end end)
-    pcall(function() if App.UI.NotifGui then App.UI.NotifGui:Destroy() end end)
-    pcall(function() if App.Drawing.drawGui then App.Drawing.drawGui:Destroy() end end)
-    pcall(function()
-        if sharedEnv and sharedEnv.PlayerScriptVersion == myVersion and sharedEnv.PlayerScriptGenToken == myGenToken then
-            sharedEnv.PlayerScriptUnload = nil
-        end
-    end)
+    if App.startupSafeUnload then App.startupSafeUnload() end
     return
 end
 if App.State.startupCancelled or not isCurrentGen() then
@@ -8227,14 +8449,14 @@ do
                 App.State.freecamFocusPart.Parent = workspace
             end
             pcall(function() App.State.LocalPlayer.ReplicationFocus = App.State.freecamFocusPart end)
-            task.spawn(function()
-                while App.State.freecamActive and App.State.settings.freeCam and App.State.isScriptActive do
+            modScope:trackTask(task.spawn(function()
+                while App.State.freecamActive and App.State.settings.freeCam and isCurrentGen() do
                     if App.State.freecamPos then
                         pcall(function() App.State.LocalPlayer:RequestStreamAroundAsync(App.State.freecamPos) end)
                     end
                     task.wait(0.5)
                 end
-            end)
+            end))
         elseif not App.State.settings.freeCam and App.State.freecamActive then
             App.Features.stopFreecam()
         end
@@ -9108,7 +9330,7 @@ local function triggerPromptBurst(prompt, settingKey, count, interval)
         if not App.State.isScriptActive then break end
         if settingKey and not App.State.settings[settingKey] then break end
         if not prompt.Parent or not prompt.Enabled then break end
-        App.State.execState.triggerPrompt(prompt)
+        App.State.execState.triggerPrompt(prompt, 0.5)
         if i < count then
             task.wait(interval)
         end
@@ -9944,7 +10166,7 @@ end))
                                 local pickedUp = false
                                 if App.State.settings.autoAirdrop and isCurrentGen() and prompt.Parent and prompt.Enabled then
                                     if isInstant then
-                                        local pickupDeadline = tick() + 3.0
+                                        local pickupDeadline = tick() + 4.5
                                         while tick() < pickupDeadline and App.State.isScriptActive and App.State.settings.autoAirdrop and isCurrentGen() do
                                             if not targetObj:IsDescendantOf(workspace) or not prompt:IsDescendantOf(workspace) or not prompt.Enabled then
                                                 pickedUp = true
@@ -9955,7 +10177,7 @@ end))
                                             end
                                             hrp.CFrame = mainPartForTarget.CFrame + Vector3.new(0, 3, 0)
                                             hrp.AssemblyLinearVelocity = Vector3.zero
-                                            App.State.execState.triggerPrompt(prompt)
+                                            App.State.execState.triggerPrompt(prompt, 0.5)
                                             task.wait(0.15)
                                             if not targetObj:IsDescendantOf(workspace) or not prompt:IsDescendantOf(workspace) or not prompt.Enabled then
                                                 pickedUp = true
@@ -10033,6 +10255,7 @@ end))
 end
 
 modScope:trackTask(task.spawn(function()
+    if not isCurrentGen() then return end
     local function attachGlow(window)
         if not window then return end
         local wrapper = Instance.new("Frame", window.Parent)
@@ -11042,13 +11265,23 @@ do
     end
 
     App.Core_Unload = function()
-        if App.State.isUnloading then return end
+        if App.State.isUnloading then
+            while App.State.isUnloading do
+                task.wait(0.02)
+            end
+            return
+        end
         if not App.State.isLoaded and not App.State.startupCancelled then
             if App.startupSafeUnload then App.startupSafeUnload() end
             return
         end
         App.State.isLoaded = false
         App.State.isUnloading = true
+        if lc then
+            lc.unloading = true
+            lc.unloadingToken = myGenToken
+        end
+        local okUnloadAll, errUnloadAll = xpcall(function()
         if App.Drawing then App.Drawing.isUnloading = true end
         App.State.settings.customFovToggle = false
         if App.Features and App.Features.fovUpdateId and App.Services and App.Services.RunService then
@@ -11226,7 +11459,7 @@ do
         local function destroyUI(parent)
             if not parent then return end
             for _, ui in pairs(parent:GetChildren()) do
-                if ui:IsA("ScreenGui") and (ui.Name == "CustomOverlayMenu" or ui.Name == "CustomStatsOverlay" or ui.Name == "CustomNotifOverlay" or ui.Name == "CustomDrawingAdapter") then
+                if ui:IsA("ScreenGui") and ui:GetAttribute("__PS_UIOwner") == myGenToken then
                     pcall(function() ui:ClearAllChildren() end)
                     pcall(function() ui:Destroy() end)
                 end
@@ -11244,10 +11477,10 @@ do
         end
 
         pcall(function()
-            if App.UI.ScreenGui then App.UI.ScreenGui:ClearAllChildren(); App.UI.ScreenGui:Destroy() end
-            if App.UI.StatsGui then App.UI.StatsGui:ClearAllChildren(); App.UI.StatsGui:Destroy() end
-            if App.UI.NotifGui then App.UI.NotifGui:ClearAllChildren(); App.UI.NotifGui:Destroy() end
-            if App.Drawing and App.Drawing.drawGui then App.Drawing.drawGui:ClearAllChildren(); App.Drawing.drawGui:Destroy() end
+            if App.UI.ScreenGui and App.UI.ScreenGui:GetAttribute("__PS_UIOwner") == myGenToken then App.UI.ScreenGui:ClearAllChildren(); App.UI.ScreenGui:Destroy() end
+            if App.UI.StatsGui and App.UI.StatsGui:GetAttribute("__PS_UIOwner") == myGenToken then App.UI.StatsGui:ClearAllChildren(); App.UI.StatsGui:Destroy() end
+            if App.UI.NotifGui and App.UI.NotifGui:GetAttribute("__PS_UIOwner") == myGenToken then App.UI.NotifGui:ClearAllChildren(); App.UI.NotifGui:Destroy() end
+            if App.Drawing and App.Drawing.drawGui and App.Drawing.drawGui:GetAttribute("__PS_UIOwner") == myGenToken then App.Drawing.drawGui:ClearAllChildren(); App.Drawing.drawGui:Destroy() end
         end)
         pcall(function()
             if App.Features and App.Features.orbitBait then
@@ -11269,7 +11502,10 @@ do
             pcall(function() destroyUI(game:GetService("CoreGui")) end)
             pcall(function() destroyUI(App.State.LocalPlayer:FindFirstChild("PlayerGui")) end)
 
-            if sharedEnv then
+            if sharedEnv and type(sharedEnv.PlayerScriptUnloaders) == "table" then
+                sharedEnv.PlayerScriptUnloaders["startup_" .. tostring(myVersion)] = nil
+            end
+            if sharedEnv and sharedEnv.PlayerScriptUnload == App.Core_Unload then
                 sharedEnv.PlayerScriptUnload = nil
             end
 
@@ -11277,8 +11513,24 @@ do
                 table.clear(App.State.shared)
             end
 
-            pcall(function() local ob = workspace:FindFirstChild('OrbitBait'); if ob then ob:Destroy() end end)
+            pcall(function()
+                local ob = workspace:FindFirstChild('OrbitBait')
+                if ob and (ob:GetAttribute("__PS_HitboxOwner") == nil or ob:GetAttribute("__PS_HitboxOwner") == myGenToken) then
+                    ob:Destroy()
+                end
+            end)
             pcall(function() App.Features.resetHitboxes() end)
+        end
+        end, function(e)
+            return (debug and debug.traceback) and debug.traceback(tostring(e), 2) or tostring(e)
+        end)
+        if not okUnloadAll then
+            warn("[unload] fatal cleanup error: " .. tostring(errUnloadAll))
+        end
+        App.State.isUnloading = false
+        if lc and lc.unloadingToken == myGenToken then
+            lc.unloading = false
+            lc.unloadingToken = nil
         end
     end
 end
