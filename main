@@ -1,4 +1,4 @@
--- v1.9.5 longer auto's hold
+-- v1.9.5
 local App = {
     Services = {},
     State = {
@@ -3971,6 +3971,25 @@ do
     DPClose.TextSize = 14
     DPClose.ZIndex = 62
 
+    App.State.shared.closeDevPass = function()
+        if not App.State.shared.devPassOpen and not App.UI.Windows.DevPassModal.Visible then return end
+        App.State.shared.devPassOpen = false
+        pcall(function() App.UI.Windows.DPInput:ReleaseFocus() end)
+        App.UI.Windows.DPInput.Text = ""
+        App.Services.TweenService:Create(App.UI.Windows.DevPassModal, TweenInfo.new(0.2), {BackgroundTransparency = 1}):Play()
+        local tw = App.Services.TweenService:Create(App.UI.Windows.DevPassWindow, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.In), {Size = UDim2.new(0, 0, 0, 0)})
+        table.insert(App.State.activeTweens, tw)
+        tw:Play()
+        tw.Completed:Connect(function(state)
+            if state == Enum.PlaybackState.Completed and not App.State.shared.devPassOpen then
+                App.UI.Windows.DevPassModal.Visible = false
+            end
+        end)
+    end
+    DPClose.MouseButton1Click:Connect(function()
+        App.State.shared.closeDevPass()
+    end)
+
     App.UI.Windows.DevPanel = Instance.new("Frame", App.UI.ScreenGui)
     App.UI.Windows.DevPanel.Size = UDim2.new(0, 0, 0, 0)
     App.UI.Windows.DevPanel.AnchorPoint = Vector2.new(1, 1)
@@ -5815,7 +5834,10 @@ do
             end
             App.Services.TweenService:Create(App.UI.Windows.DevPanel, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = UDim2.new(0, 280, 0, 280)}):Play()
         else
-            if App.State.shared.devPassOpen then return end
+            if App.State.shared.devPassOpen then
+                if App.State.shared.closeDevPass then App.State.shared.closeDevPass() end
+                return
+            end
             App.State.shared.devPassOpen = true
             App.UI.Windows.DPInput.Text = ""
             if not App.UI.Windows.DevPassModal.Visible then
