@@ -1,4 +1,4 @@
--- v1.9.5
+-- v1.9.6
 local App = {
     Services = {},
     State = {
@@ -8642,16 +8642,28 @@ App.Features.isFriendlyVehicle = function(model)
     if not model then return false end
     local data = App.Features.getEntityData(model)
     if not data then return false end
-    
+    local ownerName = model:GetAttribute("Owner") or data.owner
+    local isMyVehicle = (ownerName ~= nil and ownerName == App.State.LocalPlayer.Name)
+    local hasOtherOccupant = false
+    local hasFriendlyTeamOccupant = false
+
+    local function checkSeatPlayer(plr)
+        if not plr then return false end
+        if plr == App.State.LocalPlayer then
+            return true
+        end
+        hasOtherOccupant = true
+        if not isMyVehicle and App.State.settings.teamCheck and App.State.LocalPlayer.Team and plr.Team == App.State.LocalPlayer.Team then
+            hasFriendlyTeamOccupant = true
+        end
+        return false
+    end
+
     for _, d in ipairs(data.seats) do
         if d.Occupant then
             local char = d.Occupant.Parent
             local plr = App.Services.Players:GetPlayerFromCharacter(char)
-            if plr then
-                if plr == App.State.LocalPlayer or (App.State.settings.teamCheck and App.State.LocalPlayer.Team and plr.Team == App.State.LocalPlayer.Team) then
-                    return true
-                end
-            end
+            if checkSeatPlayer(plr) then return true end
         else
             for _, child in ipairs(d:GetChildren()) do
                 if child:IsA("Weld") or child:IsA("WeldConstraint") then
@@ -8660,18 +8672,17 @@ App.Features.isFriendlyVehicle = function(model)
                     local char1 = p1 and p1.Parent
                     local plr0 = char0 and App.Services.Players:GetPlayerFromCharacter(char0)
                     local plr1 = char1 and App.Services.Players:GetPlayerFromCharacter(char1)
-                    local plr = plr0 or plr1
-                    if plr then
-                        if plr == App.State.LocalPlayer or (App.State.settings.teamCheck and App.State.LocalPlayer.Team and plr.Team == App.State.LocalPlayer.Team) then
-                            return true
-                        end
-                    end
+                    if checkSeatPlayer(plr0 or plr1) then return true end
                 end
             end
         end
     end
-    
-    local ownerName = model:GetAttribute("Owner") or data.owner
+
+    if hasOtherOccupant then
+        if isMyVehicle then return false end
+        if hasFriendlyTeamOccupant then return true end
+        return false
+    end
     if ownerName and ownerName ~= "" then
         if ownerName == App.State.LocalPlayer.Name then return true end
         if App.State.settings.teamCheck then
