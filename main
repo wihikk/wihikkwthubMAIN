@@ -1,4 +1,4 @@
--- v1.9.8 CUSTOM CROSSHAIR IS BACK! :)
+-- v1.9.8
 local App = {
     Services = {},
     State = {
@@ -233,6 +233,9 @@ function App.Modules.newScope(name)
         local function cancelHandle()
             if type(handle) == "table" then
                 handle.cancelled = true
+                if type(handle.stop) == "function" then
+                    pcall(handle.stop, "scope_cancel")
+                end
                 if handle.thread and task and task.cancel then
                     pcall(task.cancel, handle.thread)
                 end
@@ -411,35 +414,56 @@ local function spawnSupervised(name, fn, opts)
         keys = spec.keys
         onStop = spec.onStop
     end
+
+    local function runStopCallback(handle, reason)
+        if handle.stopCalled then return end
+        handle.stopCalled = true
+        if type(onStop) == "function" then
+            local okStop, errStop = pcall(onStop, reason)
+            if not okStop then
+                warn(string.format("[%s] onStop failed (%s): %s", name, tostring(reason), tostring(errStop)))
+            end
+        end
+    end
+
     local prevHandle = App.Modules.workerTokens[name]
     if prevHandle then
         prevHandle.cancelled = true
+        if type(prevHandle.stop) == "function" then
+            pcall(prevHandle.stop, "replaced")
+        end
         if prevHandle.thread and task and task.cancel then
             pcall(task.cancel, prevHandle.thread)
         end
     end
-    local handle = { name = name, cancelled = false, thread = nil }
+
+    local handle = { name = name, cancelled = false, thread = nil, stopCalled = false }
+    handle.stop = function(reason)
+        runStopCallback(handle, reason or "cancelled")
+    end
     App.Modules.workerTokens[name] = handle
+
     handle.thread = task.spawn(function()
         local fails = 0
         local firstErr = nil
+        local stopReason = "normal_exit"
         while isCurrentGen() and not handle.cancelled do
             local ok, err = pcall(fn, handle)
-            if ok or handle.cancelled or not isCurrentGen() then
-                if type(onStop) == "function" and not isCurrentGen() then
-                    pcall(onStop)
-                end
-                return
+            if ok then
+                stopReason = "worker_returned"
+                break
             end
+            if handle.cancelled or not isCurrentGen() then
+                stopReason = handle.cancelled and "cancelled" or "generation_changed"
+                break
+            end
+
             fails = fails + 1
             if not firstErr then firstErr = err end
             warn(string.format("[%s] background task crashed (%d/5): %s", name, fails, tostring(err)))
             if fails >= 5 then
+                stopReason = "crash_limit"
                 warn(string.format("[%s] stopped after 5 crashes (first: %s, last: %s)", name, tostring(firstErr), tostring(err)))
-                if type(onStop) == "function" then
-                    local okStop, errStop = pcall(onStop)
-                    if not okStop then warn(string.format("[%s] onStop failed: %s", name, tostring(errStop))) end
-                end
                 if keys and App.State.settings and isCurrentGen() and not handle.cancelled then
                     for _, k in ipairs(keys) do
                         App.State.settings[k] = false
@@ -449,10 +473,24 @@ local function spawnSupervised(name, fn, opts)
                         end
                     end
                 end
-                return
+                break
             end
+
             task.wait(math.min(2 ^ fails, 10))
-            if handle.cancelled or not isCurrentGen() then return end
+            if handle.cancelled or not isCurrentGen() then
+                stopReason = handle.cancelled and "cancelled" or "generation_changed"
+                break
+            end
+        end
+
+        if handle.cancelled then
+            stopReason = "cancelled"
+        elseif not isCurrentGen() then
+            stopReason = "generation_changed"
+        end
+        runStopCallback(handle, stopReason)
+        if App.Modules.workerTokens[name] == handle then
+            App.Modules.workerTokens[name] = nil
         end
     end)
     return handle
@@ -1002,7 +1040,7 @@ App.State.settings = {
     crateWhitelist = {},
     hitSound = "none",
     hitSoundVolume = 3,
-    ca_enabled = false, ca_type = "Dot", ca_colorR = 255, ca_colorG = 255, ca_colorB = 255, ca_size = 10,
+    ca_enabled = false, ca_type = "Dot", ca_colorR = 255, ca_colorG = 255, ca_colorB = 255, ca_size = 5,
     accentR = 140, accentG = 120, accentB = 255
 }
 
@@ -2289,7 +2327,7 @@ if isMobile then
     plyStatsScale.Scale = math.clamp(App.State.execState.mobileScale * 1.15, 0.6, 0.9)
 end
 
-local targetPlyStatsPos = isMobile and UDim2.new(1, -10, 0, 28) or UDim2.new(1, -16, 0, 5)
+local targetPlyStatsPos = isMobile and UDim2.new(1, -10, 0, 28) or UDim2.new(1, -16, 0, 0)
 App.UI.PlyStatsVisiblePosition = targetPlyStatsPos
 App.Services.TweenService:Create(PlyStatsContainer, TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Position = targetPlyStatsPos}):Play()
 
@@ -5288,6 +5326,7 @@ end
 do
 do
     local HitSoundGroup = App.UI.Factories.createGroup(App.UI.Pages.CombatRight)
+    HitSoundGroup.LayoutOrder = 10000 -- Keep Custom Hit Sounds at the bottom of the right column.
     local HSToggleContainer = Instance.new("Frame", HitSoundGroup)
     HSToggleContainer.Size = UDim2.new(1, 0, 0, 38)
     HSToggleContainer.BackgroundTransparency = 1
@@ -5489,49 +5528,175 @@ do
     end))
 
     local originalGuiSoundVolumes = setmetatable({}, {__mode = "k"})
+    local restoringMutedSounds = false
+    local hookedHitSounds = setmetatable({}, {__mode = "k"})
     local hookedSoundFolders = setmetatable({}, {__mode = "k"})
+    local learnedHitSoundIds = {}
+    local recentSoundPlays = {}
+    local MAX_RECENT_SOUND_PLAYS = 96
+
+    -- Name-based detection is the safest immediate filter. Unknown game hit sounds
+    -- are learned from sounds played immediately around confirmed damage events.
+    local function isGameHitSound(snd)
+        if not snd or not snd:IsA("Sound") then return false end
+        local lowerName = string.lower(snd.Name)
+        local compactName = string.gsub(lowerName, "[%s_%-]", "")
+        return string.find(compactName, "hitmarker", 1, true) ~= nil
+            or lowerName == "hit"
+            or string.match(lowerName, "^hit[%s_%-]") ~= nil
+            or string.match(lowerName, "[%s_%-]hit$") ~= nil
+            or string.find(lowerName, "marker", 1, true) ~= nil
+            or string.find(lowerName, "dmg", 1, true) ~= nil
+            or string.find(lowerName, "damage", 1, true) ~= nil
+    end
+
+    local function isLearnedHitSound(snd)
+        if not snd or not snd:IsA("Sound") then return false end
+        local soundId = snd.SoundId
+        return type(soundId) == "string" and soundId ~= "" and learnedHitSoundIds[soundId] == true
+    end
 
     local function syncSoundObjectMute(snd)
         if not snd or not snd:IsA("Sound") then return end
-        if App.State.settings.hitSound ~= "none" then
+        local shouldMute = App.State.settings.hitSound ~= "none"
+            and (isGameHitSound(snd) or isLearnedHitSound(snd))
+        if shouldMute then
             if originalGuiSoundVolumes[snd] == nil then
                 originalGuiSoundVolumes[snd] = snd.Volume
             end
-            snd.Volume = 0
-        else
-            if originalGuiSoundVolumes[snd] ~= nil then
-                snd.Volume = originalGuiSoundVolumes[snd]
-                originalGuiSoundVolumes[snd] = nil
+            if snd.Volume ~= 0 then snd.Volume = 0 end
+        elseif originalGuiSoundVolumes[snd] ~= nil then
+            local originalVolume = originalGuiSoundVolumes[snd]
+            originalGuiSoundVolumes[snd] = nil
+            if snd.Volume == 0 then snd.Volume = originalVolume end
+        end
+    end
+
+    -- Exposed to the shared namecall hook so recognized game hit markers can be
+    -- blocked before playback, rather than relying only on Sound.Played (post-start).
+    App.Features.shouldSuppressGameHitSound = function(snd)
+        if App.State.settings.hitSound == "none" or not snd or not snd:IsA("Sound") then
+            return false
+        end
+        local lowerName = string.lower(tostring(snd.Name or ""))
+        if string.find(lowerName, "customhitsound", 1, true) ~= nil
+            or string.find(lowerName, "customhitsoundplay", 1, true) ~= nil then
+            return false
+        end
+        return isGameHitSound(snd) or isLearnedHitSound(snd)
+    end
+
+    local function isRelevantHitSoundCandidate(snd)
+        if not snd or not snd:IsA("Sound") then return false end
+        local player = App.State.LocalPlayer
+        local character = player and player.Character
+        local current = snd.Parent
+        while current and current ~= game do
+            -- Never learn sounds owned by a Tool or the local character: these are
+            -- overwhelmingly weapon, reload, movement, or character effects.
+            if current:IsA("Tool") or (character and current == character) then
+                return false
+            end
+            current = current.Parent
+        end
+
+        -- Hit markers can be parented under Workspace, SoundService, GUI, or
+        -- game-specific folders. Correlation with confirmed damage below is the
+        -- primary filter, not a hard-coded container whitelist.
+        local lowerName = string.lower(tostring(snd.Name or ""))
+        local excluded = {
+            "customhitsound", "gunshot", "gunfire", "fireweapon", "shoot",
+            "reload", "equip", "unequip", "footstep", "footsteps",
+            "engine", "ambient", "music", "ui_click", "buttonclick",
+            "jump", "land", "walk", "sprint",
+        }
+        for _, token in ipairs(excluded) do
+            if string.find(lowerName, token, 1, true) then return false end
+        end
+        return true
+    end
+
+    local function learnHitSoundsFromRecentPlayback()
+        local now = tick()
+        local learnedAny = false
+        for i = #recentSoundPlays, 1, -1 do
+            local entry = recentSoundPlays[i]
+            if now - entry.time > 0.6 then
+                table.remove(recentSoundPlays, i)
+            elseif entry.sound and entry.sound.Parent and entry.sound.SoundId == entry.soundId then
+                local snd = entry.sound
+                local name = string.lower(snd.Name)
+                local isOurSound = string.find(name, "customhitsound", 1, true) ~= nil
+                local duration = snd.TimeLength
+                if not isOurSound and isRelevantHitSoundCandidate(snd)
+                    and entry.soundId ~= "" and not snd.Looped
+                    and (duration == 0 or duration <= 2.5) then
+                    learnedHitSoundIds[entry.soundId] = true
+                    learnedAny = true
+                    syncSoundObjectMute(snd)
+                end
+            end
+        end
+        if learnedAny then
+            for _, candidate in ipairs(game:GetDescendants()) do
+                if candidate:IsA("Sound") and isLearnedHitSound(candidate) then
+                    syncSoundObjectMute(candidate)
+                end
             end
         end
     end
 
     App.Features.restoreMutedSounds = function()
+        restoringMutedSounds = true
         for snd, origVol in pairs(originalGuiSoundVolumes) do
             if typeof(snd) == "Instance" and snd:IsA("Sound") and snd.Parent ~= nil and type(origVol) == "number" then
                 pcall(function() snd.Volume = origVol end)
             end
             originalGuiSoundVolumes[snd] = nil
         end
+        restoringMutedSounds = false
     end
     App.Modules.registerCleanup("hit_sounds_restore", App.Features.restoreMutedSounds)
 
     local lastGameHitMarkerTime = 0
-    local hookedHitSounds = setmetatable({}, {__mode = "k"})
 
     local function watchGameSound(snd)
         if not snd or not snd:IsA("Sound") or hookedHitSounds[snd] then return end
         hookedHitSounds[snd] = true
-        local lowerName = string.lower(snd.Name)
-        local isHitMarkerName = string.find(lowerName, "hit", 1, true) or string.find(lowerName, "marker", 1, true) or string.find(lowerName, "dmg", 1, true)
+        syncSoundObjectMute(snd)
         table.insert(App.State.scriptConnections, snd.Played:Connect(function()
-            if isHitMarkerName then
+            if App.State.settings.hitSound == "none" then return end
+            if isGameHitSound(snd) or isLearnedHitSound(snd) then
                 lastGameHitMarkerTime = tick()
+                syncSoundObjectMute(snd)
+                return
+            end
+            local soundId = snd.SoundId
+            if soundId and soundId ~= "" and isRelevantHitSoundCandidate(snd) then
+                table.insert(recentSoundPlays, {sound = snd, soundId = soundId, time = tick()})
+                while #recentSoundPlays > MAX_RECENT_SOUND_PLAYS do
+                    table.remove(recentSoundPlays, 1)
+                end
             end
         end))
         table.insert(App.State.scriptConnections, snd:GetPropertyChangedSignal("Playing"):Connect(function()
-            if snd.Playing and isHitMarkerName then
-                lastGameHitMarkerTime = tick()
+            if snd.Playing and App.State.settings.hitSound ~= "none" then
+                if isGameHitSound(snd) or isLearnedHitSound(snd) then
+                    lastGameHitMarkerTime = tick()
+                    syncSoundObjectMute(snd)
+                end
+            end
+        end))
+        table.insert(App.State.scriptConnections, snd:GetPropertyChangedSignal("Name"):Connect(function()
+            syncSoundObjectMute(snd)
+        end))
+        table.insert(App.State.scriptConnections, snd:GetPropertyChangedSignal("SoundId"):Connect(function()
+            syncSoundObjectMute(snd)
+        end))
+        table.insert(App.State.scriptConnections, snd:GetPropertyChangedSignal("Volume"):Connect(function()
+            if not restoringMutedSounds and App.State.settings.hitSound ~= "none" and (isGameHitSound(snd) or isLearnedHitSound(snd)) and snd.Volume ~= 0 then
+                if originalGuiSoundVolumes[snd] == nil then originalGuiSoundVolumes[snd] = snd.Volume end
+                snd.Volume = 0
             end
         end))
     end
@@ -5540,47 +5705,43 @@ do
         if not soundFolder or hookedSoundFolders[soundFolder] then return end
         hookedSoundFolders[soundFolder] = true
         for _, v in ipairs(soundFolder:GetDescendants()) do
-            if v:IsA("Sound") then
-                syncSoundObjectMute(v)
-                watchGameSound(v)
-            end
+            if v:IsA("Sound") then watchGameSound(v) end
         end
         table.insert(App.State.scriptConnections, soundFolder.DescendantAdded:Connect(function(child)
-            if child:IsA("Sound") then
-                watchGameSound(child)
-                task.spawn(function()
-                    task.wait()
-                    if child and child.Parent then
-                        syncSoundObjectMute(child)
-                    end
-                end)
-            end
+            if child:IsA("Sound") then watchGameSound(child) end
         end))
     end
 
     local function applyHitSoundMuting()
         pcall(function()
-            local pg = App.State.LocalPlayer:FindFirstChild("PlayerGui")
-            if not pg then return end
-            local soundFolder = pg:FindFirstChild("Sound")
-            if soundFolder then
-                hookSoundFolder(soundFolder)
-                for _, v in ipairs(soundFolder:GetDescendants()) do
-                    if v:IsA("Sound") then syncSoundObjectMute(v) end
+            for _, candidate in ipairs(game:GetDescendants()) do
+                if candidate:IsA("Sound") then
+                    watchGameSound(candidate)
+                    syncSoundObjectMute(candidate)
                 end
             end
         end)
     end
 
+    -- Track sounds across the whole DataModel, not just PlayerGui.Sound.
+    applyHitSoundMuting()
+    table.insert(App.State.scriptConnections, game.DescendantAdded:Connect(function(child)
+        if child:IsA("Sound") then
+            watchGameSound(child)
+            syncSoundObjectMute(child)
+        elseif child:IsA("Folder") and child.Name == "Sound" then
+            hookSoundFolder(child)
+        end
+    end))
+
     task.spawn(function()
         local pg = App.State.LocalPlayer:FindFirstChild("PlayerGui") or App.State.LocalPlayer:WaitForChild("PlayerGui", 5)
         if App.State.startupCancelled or not isCurrentGen() then return end
         if pg then
-            applyHitSoundMuting()
+            local soundFolder = pg:FindFirstChild("Sound")
+            if soundFolder then hookSoundFolder(soundFolder) end
             table.insert(App.State.scriptConnections, pg.ChildAdded:Connect(function(child)
-                if child.Name == "Sound" then
-                    hookSoundFolder(child)
-                end
+                if child.Name == "Sound" then hookSoundFolder(child) end
             end))
         end
     end)
@@ -5588,19 +5749,13 @@ do
     App.State.settings.hitSound = App.State.settings.hitSound or "none"
     local hitSoundsList = {
         {name = "none", id = ""},
-        {name = "bubble", id = "rbxassetid://7322736504"},
-        {name = "bubble pop", id = "rbxassetid://6534947588"},
         {name = "pop", id = "rbxassetid://198598793"},
         {name = "PVZ Ding", id = "rbxassetid://5276754334"},
-        {name = "bell ding", id = "rbxassetid://7128958209"},
         {name = "osu", id = "rbxassetid://7149255551"},
         {name = "click", id = "rbxassetid://4499400560"},
         {name = "skeet", id = "rbxassetid://5633695679"},
         {name = "neverlose", id = "rbxassetid://6534948092"},
         {name = "gamesense", id = "rbxassetid://4817809188"},
-        {name = "fatality", id = "rbxassetid://6534947869"},
-        {name = "bameware", id = "rbxassetid://6565367558"},
-        {name = "rust", id = "rbxassetid://1255040462"},
         {name = "cod", id = "rbxassetid://160432334"},
         {name = "glass", id = "rbxassetid://1347140027"},
         {name = "hitmarker", id = "rbxassetid://705502934"},
@@ -5767,6 +5922,7 @@ do
                         local attr = isLocalPlayerAttacker(hum, char)
                         if attr == false then return end
                         if attr == true then
+                            learnHitSoundsFromRecentPlayback()
                             playHitSound()
                             return
                         end
@@ -5778,11 +5934,13 @@ do
                             local recheck = isLocalPlayerAttacker(hum, char)
                             if recheck == false then return end
                             if recheck == true then
+                                learnHitSoundsFromRecentPlayback()
                                 playHitSound()
                                 return
                             end
 
                             if tick() - lastGameHitMarkerTime < 0.25 then
+                                learnHitSoundsFromRecentPlayback()
                                 playHitSound()
                                 return
                             end
@@ -5800,6 +5958,7 @@ do
                             local dist = (targetPart.Position - myHrp.Position).Magnitude
                             local dir = (targetPart.Position - App.State.Camera.CFrame.Position)
                             if dir.Magnitude > 0 and (dist <= 20 or App.State.Camera.CFrame.LookVector:Dot(dir.Unit) > 0.96) then
+                                learnHitSoundsFromRecentPlayback()
                                 playHitSound()
                             end
                         end)
@@ -6428,10 +6587,10 @@ do
     })
 
     local ALLOWED_HIT_SOUNDS = {
-        ["none"] = true, ["bubble"] = true, ["bubble pop"] = true, ["pop"] = true,
-        ["PVZ Ding"] = true, ["bell ding"] = true, ["osu"] = true, ["click"] = true,
-        ["skeet"] = true, ["neverlose"] = true, ["gamesense"] = true, ["fatality"] = true,
-        ["bameware"] = true, ["rust"] = true, ["cod"] = true,
+        ["none"] = true, ["pop"] = true,
+        ["PVZ Ding"] = true, ["osu"] = true, ["click"] = true,
+        ["skeet"] = true, ["neverlose"] = true, ["gamesense"] = true,
+        ["cod"] = true,
         ["glass"] = true, ["hitmarker"] = true, ["munch"] = true, ["undertale"] = true,
         ["tf2 bonk!"] = true, ["lobotomy"] = true, ["cat tom"] = true, ["YEI"] = true,
         ["meme ahh"] = true, ["minecraft"] = true, ["cat laugh"] = true,
@@ -6486,17 +6645,15 @@ do
     local ALLOWED_AIRDROP_TYPES = { medal = true, research = true, money = true, oil = true }
     local SUPPORTED_SCHEMA_VERSION = 1
 
-    local function deepCopySimple(tbl)
+    local function deepCopySimple(tbl, seen)
+        if type(tbl) ~= "table" then return tbl end
+        seen = seen or {}
+        if seen[tbl] then return seen[tbl] end
         local out = {}
-        if type(tbl) ~= "table" then return out end
+        seen[tbl] = out
         for k, v in pairs(tbl) do
-            if type(v) == "table" then
-                local sub = {}
-                for sk, sv in pairs(v) do sub[sk] = sv end
-                out[k] = sub
-            else
-                out[k] = v
-            end
+            local copiedKey = type(k) == "table" and deepCopySimple(k, seen) or k
+            out[copiedKey] = type(v) == "table" and deepCopySimple(v, seen) or v
         end
         return out
     end
@@ -7670,8 +7827,10 @@ do
         local hasScannedPg = false
         local isScanningPg = false
         local mouseIconForcedHidden = false
+        local mouseIconForcedVisible = false
         local savedMouseIcon = nil
         local savedMouseIconEnabled = nil
+        local savedMouseBehavior = nil
 
         local function isOwnOverlay(inst)
             local cur = inst
@@ -7691,14 +7850,27 @@ do
                 or string.find(low, "centerdot", 1, true) ~= nil
         end
 
+        local function isPlayerSeatedInVehicle()
+            local seated = false
+            pcall(function()
+                local character = App.State.LocalPlayer and App.State.LocalPlayer.Character
+                local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+                local seat = humanoid and humanoid.SeatPart
+                seated = seat ~= nil and (seat:IsA("VehicleSeat") or seat:IsA("Seat"))
+            end)
+            return seated
+        end
+
         local function trackAndHideCrosshairInst(inst)
             if not inst or isOwnOverlay(inst) then return end
             if not isCrosshairName(inst.Name) then return end
+            if isPlayerSeatedInVehicle() then return end
             if inst:IsA("ScreenGui") then
                 if hiddenCrosshairGuis[inst] == nil then
                     hiddenCrosshairGuis[inst] = inst.Enabled
                     local c = inst:GetPropertyChangedSignal("Enabled"):Connect(function()
-                        if App.State.isScriptActive and isCurrentGen() and App.State.settings.ca_enabled and inst.Enabled then
+                        if App.State.isScriptActive and isCurrentGen() and App.State.settings.ca_enabled
+                            and not isPlayerSeatedInVehicle() and inst.Enabled then
                             inst.Enabled = false
                         end
                     end)
@@ -7711,7 +7883,8 @@ do
                 if hiddenCrosshairObjs[inst] == nil then
                     hiddenCrosshairObjs[inst] = inst.Visible
                     local c = inst:GetPropertyChangedSignal("Visible"):Connect(function()
-                        if App.State.isScriptActive and isCurrentGen() and App.State.settings.ca_enabled and inst.Visible then
+                        if App.State.isScriptActive and isCurrentGen() and App.State.settings.ca_enabled
+                            and not isPlayerSeatedInVehicle() and inst.Visible then
                             inst.Visible = false
                         end
                     end)
@@ -7759,24 +7932,33 @@ do
             end)
         end
 
-        local function suppressCachedCrosshairs()
-            for obj in pairs(hiddenCrosshairObjs) do
+        local function suppressCachedCrosshairs(shouldSuppress)
+            shouldSuppress = shouldSuppress == true and not isPlayerSeatedInVehicle()
+            for obj, originalVisible in pairs(hiddenCrosshairObjs) do
                 if obj and obj.Parent then
-                    if obj.Visible then obj.Visible = false end
+                    pcall(function()
+                        local targetVisible = originalVisible
+                        if shouldSuppress then targetVisible = false end
+                        if obj.Visible ~= targetVisible then obj.Visible = targetVisible end
+                    end)
                 else
                     hiddenCrosshairObjs[obj] = nil
                 end
             end
-            for gui in pairs(hiddenCrosshairGuis) do
+            for gui, originalEnabled in pairs(hiddenCrosshairGuis) do
                 if gui and gui.Parent then
-                    if gui.Enabled then gui.Enabled = false end
+                    pcall(function()
+                        local targetEnabled = originalEnabled
+                        if shouldSuppress then targetEnabled = false end
+                        if gui.Enabled ~= targetEnabled then gui.Enabled = targetEnabled end
+                    end)
                 else
                     hiddenCrosshairGuis[gui] = nil
                 end
             end
         end
 
-        local function restoreInGameCrosshair()
+                local function restoreInGameCrosshair()
             hasScannedPg = false
             isScanningPg = false
             for _, c in ipairs(crosshairPropConns) do
@@ -7795,8 +7977,9 @@ do
                 end)
             end
             hiddenCrosshairGuis = {}
-            if mouseIconForcedHidden then
+            if mouseIconForcedHidden or mouseIconForcedVisible then
                 mouseIconForcedHidden = false
+                mouseIconForcedVisible = false
                 pcall(function()
                     local restoreEnabled = savedMouseIconEnabled
                     if restoreEnabled == nil then restoreEnabled = true end
@@ -7810,6 +7993,10 @@ do
                     end)
                     savedMouseIcon = nil
                 end
+            end
+            if savedMouseBehavior ~= nil then
+                pcall(function() App.Services.UserInputService.MouseBehavior = savedMouseBehavior end)
+                savedMouseBehavior = nil
             end
         end
 
@@ -7907,13 +8094,7 @@ do
                     isFirstPerson = lockFirst or (camDist <= 0.65) or (camDist <= 0.85 and mouseLocked)
                 end
                 -- In a vehicle, never draw the custom reticle, even if the camera is in first person.
-                local isInVehicle = false
-                pcall(function()
-                    local character = App.State.LocalPlayer and App.State.LocalPlayer.Character
-                    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-                    local seat = humanoid and humanoid.SeatPart
-                    isInVehicle = seat ~= nil and (seat:IsA("VehicleSeat") or seat:IsA("Seat"))
-                end)
+                local isInVehicle = isPlayerSeatedInVehicle()
                 local showCustomCrosshair = isFirstPerson and not isInVehicle
                 local targetAlpha = showCustomCrosshair and 1 or 0
                 local fadeSpeed = (targetAlpha > currentAlpha) and 8 or 14
@@ -7931,43 +8112,13 @@ do
                         end)
                     end
                 end
-                pcall(suppressCachedCrosshairs)
-                local menuOpen = App.UI.Frame and App.UI.Frame.Visible
-                -- Keep the system cursor hidden while seated, including when zoomed out.
-                -- Outside vehicles, retain the original first-person-only cursor behavior.
-                local shouldHideMouseIcon = isInVehicle or (isFirstPerson and not menuOpen)
-                if shouldHideMouseIcon then
-                    if not mouseIconForcedHidden then
-                        pcall(function() savedMouseIconEnabled = App.Services.UserInputService.MouseIconEnabled end)
-                    end
-                    mouseIconForcedHidden = true
-                    pcall(function()
-                        App.Services.UserInputService.MouseIconEnabled = false
-                        local m = App.State.LocalPlayer and App.State.LocalPlayer:GetMouse()
-                        if m and m.Icon ~= "" then
-                            if savedMouseIcon == nil then savedMouseIcon = m.Icon end
-                            m.Icon = ""
-                        end
-                    end)
-                elseif mouseIconForcedHidden then
-                    mouseIconForcedHidden = false
-                    pcall(function()
-                        local restoreEnabled = savedMouseIconEnabled
-                        if restoreEnabled == nil then restoreEnabled = true end
-                        App.Services.UserInputService.MouseIconEnabled = restoreEnabled
-                    end)
-                    savedMouseIconEnabled = nil
-                    if savedMouseIcon ~= nil then
-                        pcall(function()
-                            local m = App.State.LocalPlayer and App.State.LocalPlayer:GetMouse()
-                            if m then m.Icon = savedMouseIcon end
-                        end)
-                        savedMouseIcon = nil
-                    end
-                end
+                -- Keep the game's vehicle reticle visible while the custom overlay is hidden.
+                pcall(suppressCachedCrosshairs, not isInVehicle)
+                -- Custom Crosshair must never control the system mouse or MouseBehavior.
+                -- Roblox keeps full ownership of the normal RMB camera-drag interaction.
             else
                 currentAlpha = 0
-                if next(hiddenCrosshairObjs) ~= nil or next(hiddenCrosshairGuis) ~= nil or mouseIconForcedHidden then
+                if next(hiddenCrosshairObjs) ~= nil or next(hiddenCrosshairGuis) ~= nil or mouseIconForcedHidden or mouseIconForcedVisible or savedMouseBehavior ~= nil then
                     pcall(restoreInGameCrosshair)
                 end
             end
@@ -8207,10 +8358,31 @@ do
     
     local FovGroup = App.UI.Factories.createGroup(App.UI.Pages.PlayerLeft)
     local fovAnimEnd = 0
+    local fovAnimStart = 0
+    local fovAnimFrom = nil
+    local function beginFovAnimation(fromFov, duration)
+        local from = tonumber(fromFov)
+        if not from then return end
+        fovAnimFrom = math.clamp(from, 5, 120)
+        fovAnimStart = tick()
+        fovAnimEnd = fovAnimStart + (tonumber(duration) or 0.4)
+    end
     App.UI.Factories.createToggle("Custom FOV", FovGroup, "customFovToggle", function(state)
-        fovAnimEnd = tick() + 1
+        if state then
+            local cam = workspace.CurrentCamera
+            if cam then beginFovAnimation(cam.FieldOfView, 0.42) end
+        else
+            fovAnimFrom = nil
+            fovAnimStart = 0
+            fovAnimEnd = 0
+        end
     end)
-    App.UI.Factories.createSlider("FOV Value", FovGroup, 5, 120, App.State.settings.customFovValue, 1, "customFovValue", function(val) fovAnimEnd = tick() + 1 end)
+    App.UI.Factories.createSlider("FOV Value", FovGroup, 5, 120, App.State.settings.customFovValue, 1, "customFovValue", function(val)
+        if App.State.settings.customFovToggle then
+            local cam = workspace.CurrentCamera
+            if cam then beginFovAnimation(cam.FieldOfView, 0.3) end
+        end
+    end)
     App.UI.Factories.createToggle("Disable Gun Zoom", FovGroup, "disableGunZoom")
     App.UI.Factories.createToggle("Disable Vehicle Zoom", FovGroup, "disableVehicleZoom")
 
@@ -8294,6 +8466,9 @@ do
             zoomBlockerBaseFov = nil
             lastStableCamera = nil
             lastStableFov = nil
+            fovAnimFrom = nil
+            fovAnimStart = 0
+            fovAnimEnd = 0
             return
         elseif wasCharacterUnavailable then
             -- Resume cleanly after respawn; do not interpret death-camera FOV as zoom.
@@ -8393,7 +8568,7 @@ do
                 wasNativeFovControl = false
                 previousFovContext = "normal"
                 lastScriptFov = nil
-                fovAnimEnd = tick() + 0.25
+                beginFovAnimation(cam.FieldOfView, 0.42)
             elseif fr.camera ~= cam then
                 fr.camera = cam
                 fr.baseFov = cam.FieldOfView
@@ -8401,7 +8576,7 @@ do
                 wasNativeFovControl = false
                 previousFovContext = "normal"
                 lastScriptFov = nil
-                fovAnimEnd = tick() + 0.25
+                beginFovAnimation(cam.FieldOfView, 0.42)
             end
 
             local seatPart = hum and hum.SeatPart or nil
@@ -8419,6 +8594,8 @@ do
                 wasNativeFovControl = false
                 previousFovContext = "normal"
                 lastScriptFov = nil
+                fovAnimFrom = nil
+                fovAnimStart = 0
                 fovAnimEnd = 0
             end
             local inSeatTransition = now < seatTransitionUntil
@@ -8439,9 +8616,11 @@ do
             if context ~= previousFovContext then
                 if wasNativeFovControl and not nativeControl then
                     -- The game has just returned camera control. Start recovery from its current FOV.
-                    fovAnimEnd = now + 0.32
+                    beginFovAnimation(cam.FieldOfView, 0.32)
                     lastScriptFov = cam.FieldOfView
                 elseif nativeControl then
+                    fovAnimFrom = nil
+                    fovAnimStart = 0
                     fovAnimEnd = 0
                     lastScriptFov = nil
                 end
@@ -8459,13 +8638,17 @@ do
             -- While zoom is disabled or no real zoom is active, force the configured value every frame. This prevents
             -- the game's temporary zoom FOV from feeding unstable projections into ESP.
             -- Animation is reserved for intentional setting/context changes, not zoom attempts.
-            local shouldAnimate = not inSeatTransition and now < fovAnimEnd and lastScriptFov ~= nil
-            if shouldAnimate and math.abs(targetFov - curFov) >= 0.15 then
-                local alpha = 0.16
-                local nextFov = curFov + (targetFov - curFov) * alpha
+            local shouldAnimate = not inSeatTransition and fovAnimFrom ~= nil and now < fovAnimEnd
+            if shouldAnimate then
+                local duration = math.max(fovAnimEnd - fovAnimStart, 0.01)
+                local progress = math.clamp((now - fovAnimStart) / duration, 0, 1)
+                -- Smoothstep easing: starts and ends gently instead of snapping on the last frame.
+                local eased = progress * progress * (3 - 2 * progress)
+                local nextFov = fovAnimFrom + (targetFov - fovAnimFrom) * eased
                 cam.FieldOfView = nextFov
                 lastScriptFov = nextFov
             else
+                fovAnimFrom = nil
                 cam.FieldOfView = targetFov
                 lastScriptFov = targetFov
             end
@@ -11990,10 +12173,29 @@ do
         end)
     end
     hookBox.handler = function(oldnc, self, ...)
-        if not isCurrentGen() or App.State.execState.isSimpleMode then return oldnc(self, ...) end
+        if not isCurrentGen() then return oldnc(self, ...) end
         local method = getnamecallmethod()
-        if method ~= "Fire" and method ~= "FireServer" then return oldnc(self, ...) end
         local args = { ... }
+
+        if not checkcaller() then
+            -- Block known hit-marker sounds before Roblox starts playback. The
+            -- Sound.Played event is still used to learn unknown asset IDs once.
+            if method == "Play" or method == "Resume" then
+                local okSound, isSound = pcall(function() return self:IsA("Sound") end)
+                if okSound and isSound and App.Features.shouldSuppressGameHitSound
+                    and App.Features.shouldSuppressGameHitSound(self) then
+                    return nil
+                end
+            elseif method == "PlayLocalSound" and self == App.Services.SoundService then
+                local sound = args[1]
+                if App.Features.shouldSuppressGameHitSound and App.Features.shouldSuppressGameHitSound(sound) then
+                    return nil
+                end
+            end
+        end
+
+        if App.State.execState.isSimpleMode then return oldnc(self, ...) end
+        if method ~= "Fire" and method ~= "FireServer" then return oldnc(self, ...) end
 
         if not checkcaller() then
             if App.State.settings.rageGuidedRocketMods and self == firebindable_hook and method == "Fire" then
