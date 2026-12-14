@@ -1,4 +1,5 @@
--- v1.9.2
+--!nocheck
+-- WT 1.9.0 | Модульная однофайловая сборка (App Registry + UI Factories + Deduplicated Modules)
 local App = {
     Services = {},
     State = {
@@ -9918,6 +9919,12 @@ end))
                             hasMovedForAirdrop = true
                             hrp.CFrame = mainPartForTarget.CFrame + Vector3.new(0, 3, 0)
                             hrp.AssemblyLinearVelocity = Vector3.zero
+                            hrp.Anchored = true
+                            pcall(function()
+                                if App.State.LocalPlayer and App.State.LocalPlayer.RequestStreamAroundAsync then
+                                    App.State.LocalPlayer:RequestStreamAroundAsync(mainPartForTarget.Position)
+                                end
+                            end)
                             
                             local prompt = targetObj:FindFirstChildWhichIsA("ProximityPrompt", true)
                             if prompt then
@@ -9926,46 +9933,78 @@ end))
                                     or string.find(lowerName, "money", 1, true) ~= nil
                                     or string.find(lowerName, "cash", 1, true) ~= nil
                                 local waitStart = tick()
-                                while not prompt.Enabled and tick() - waitStart < 5 and App.State.isScriptActive do task.wait(0.05) end
-                                if not isInstant then
-                                    task.wait(1)
-                                end
+                                while not prompt.Enabled and tick() - waitStart < 5 and App.State.isScriptActive and isCurrentGen() do task.wait(0.05) end
+                                task.wait(isInstant and 0.45 or 1.0)
                                 
-                                if App.State.settings.autoAirdrop and prompt.Enabled then
-                                    hrp.Anchored = true
-                                    if isInstant and fireproximityprompt then
-                                        for _ = 1, 3 do
-                                            if not App.State.isScriptActive or not App.State.settings.autoAirdrop then break end
-                                            if not prompt.Parent or not prompt.Enabled then break end
-                                            pcall(fireproximityprompt, prompt)
-                                            task.wait(0.03)
+                                local pickedUp = false
+                                if App.State.settings.autoAirdrop and isCurrentGen() and prompt.Parent and prompt.Enabled then
+                                    if isInstant then
+                                        local pickupDeadline = tick() + 3.0
+                                        while tick() < pickupDeadline and App.State.isScriptActive and App.State.settings.autoAirdrop and isCurrentGen() do
+                                            if not targetObj:IsDescendantOf(workspace) or not prompt:IsDescendantOf(workspace) or not prompt.Enabled then
+                                                pickedUp = true
+                                                break
+                                            end
+                                            if isPlayerNearby(mainPartForTarget.Position, 200, App.State.LocalPlayer, true, targetObj) then
+                                                break
+                                            end
+                                            hrp.CFrame = mainPartForTarget.CFrame + Vector3.new(0, 3, 0)
+                                            hrp.AssemblyLinearVelocity = Vector3.zero
+                                            if fireproximityprompt then
+                                                pcall(fireproximityprompt, prompt)
+                                            else
+                                                triggerPromptBurst(prompt, "autoAirdrop", 2, 0.1)
+                                            end
+                                            task.wait(0.15)
+                                            if not targetObj:IsDescendantOf(workspace) or not prompt:IsDescendantOf(workspace) or not prompt.Enabled then
+                                                pickedUp = true
+                                                break
+                                            end
+                                        end
+                                        hrp.Anchored = false
+                                        if pickedUp then
+                                            task.wait(0.15)
+                                            airdropFails[targetObj] = 0
+                                            lastAirdrop = nil
                                         end
                                     else
-                                        triggerPromptBurst(prompt, "autoAirdrop", isInstant and 3 or 5, isInstant and 0.03 or 0.12)
+                                        triggerPromptBurst(prompt, "autoAirdrop", 5, 0.12)
+                                        hrp.Anchored = false
                                     end
-                                    hrp.Anchored = false
 
                                     local nowCarrying = isCarryingCollectible(char)
+                                    if nowCarrying then
+                                        pickedUp = true
+                                        airdropFails[targetObj] = 0
+                                        lastAirdrop = nil
+                                    end
+
                                     if not string.find(lowerName, "oilbarrel", 1, true) and not nowCarrying then
                                         returnToOriginalPos(hrp)
                                     end
 
-                                    if lastAirdrop == targetObj then
-                                        airdropFails[targetObj] = (airdropFails[targetObj] or 0) + 1
-                                        if airdropFails[targetObj] >= 10 then
-                                            ignoredAirdrops[targetObj] = tick()
-                                            airdropFails[targetObj] = 0
-                                            if App.UI.sendBindNotification then App.UI.sendBindNotification("Airdrop ignored for 5 mins (failed 10 times)") end
+                                    if not pickedUp then
+                                        if lastAirdrop == targetObj then
+                                            airdropFails[targetObj] = (airdropFails[targetObj] or 0) + 1
+                                            if airdropFails[targetObj] >= 10 then
+                                                ignoredAirdrops[targetObj] = tick()
+                                                airdropFails[targetObj] = 0
+                                                if App.UI.sendBindNotification then App.UI.sendBindNotification("Airdrop ignored for 5 mins (failed 10 times)") end
+                                            end
+                                        else
+                                            lastAirdrop = targetObj
+                                            airdropFails[targetObj] = 1
                                         end
-                                    else
-                                        lastAirdrop = targetObj
-                                        airdropFails[targetObj] = 1
                                     end
+                                else
+                                    hrp.Anchored = false
+                                    returnToOriginalPos(hrp)
                                 end
                                 if not isInstant then
                                     task.wait(0.5)
                                 end
                             else
+                                hrp.Anchored = false
                                 returnToOriginalPos(hrp)
                             end
                         elseif hasMovedForAirdrop then
