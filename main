@@ -1,4 +1,4 @@
--- v1.9.6
+-- v1.9.7
 local App = {
     Services = {},
     State = {
@@ -6350,8 +6350,12 @@ do
         end
     end
 
+    local isSavingConfig = false
     App.UI.Factories.createDualActionButtons("Save Config", "Load Config", ConfigGroup, 
         function()
+            if isSavingConfig then return end
+            isSavingConfig = true
+            local okSaveCall, saveCallErr = pcall(function()
             local cleanName = sanitizeCfgName(currentConfigName)
             local savePath = cleanName and ("PlayerCfg_" .. cleanName .. ".json") or nil
             if not cleanName or not isSafeConfigPath(savePath, cleanName) then
@@ -6495,7 +6499,14 @@ do
                 end
                 return
             end
+            if App.UI.sendBindNotification then App.UI.sendBindNotification("Saved config: " .. cleanName, nil, 2) end
             refreshConfigs(true)
+            end)
+            isSavingConfig = false
+            if not okSaveCall then
+                warn("[config] unexpected save error: " .. tostring(saveCallErr))
+                if App.UI.sendBindNotification then App.UI.sendBindNotification("Save config error", "red") end
+            end
         end,
         doLoadConfig
     )
@@ -6534,10 +6545,12 @@ do
                 local files = listfiles("")
                 local cfgNames = {}
                 local cfgDataCache = {}
+                local seenCfg = {}
                 local count = 0
                 for _, file in ipairs(files) do
-                    local rawName = file:match("PlayerCfg_(.*)%.json")
-                    if rawName then 
+                    local rawName = file:match("PlayerCfg_([^/\\]+)%.json$")
+                    if rawName and not seenCfg[rawName] then 
+                        seenCfg[rawName] = true
                         local isCorrupt = true
                         pcall(function()
                             local content = readfile(file)
@@ -6707,6 +6720,8 @@ do
                             refreshConfigs(true)
                             return
                         end
+                        pcall(delfile, delPath .. ".bak")
+                        pcall(delfile, delPath .. ".tmp")
                         if App.State.favorites[cleanDel] ~= nil then
                             App.State.favorites[cleanDel] = nil
                             saveFavorites()
@@ -6927,10 +6942,12 @@ do
                 local files = listfiles("")
                 local cfgNames = {}
                 local cfgDataCache = {}
+                local seenCfg = {}
                 local count = 0
                 for _, file in ipairs(files) do
-                    local rawName = file:match("PlayerCfg_(.*)%.json")
-                    if rawName then 
+                    local rawName = file:match("PlayerCfg_([^/\\]+)%.json$")
+                    if rawName and not seenCfg[rawName] then 
+                        seenCfg[rawName] = true
                         local isCorrupt = true
                         pcall(function()
                             local content = readfile(file)
