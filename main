@@ -8568,7 +8568,6 @@ local function updateEntityEspGroup(cam, cacheList, drawingsList, color, boxScal
                 entry.chams.Enabled = true
                 entry.box.Visible = false
                 if bbox.allInFront then
-                    entry.box.Visible = true
                     entry.box.Size = Vector2.new(bbox.maxX - bbox.minX, bbox.maxY - bbox.minY)
                     entry.box.Position = Vector2.new(bbox.minX, bbox.minY)
                     local dist = math.floor((App.State.Camera.CFrame.Position - cf.Position).Magnitude)
@@ -8923,7 +8922,6 @@ modScope:trackRenderStep(espBindId)
                             vd.box.Visible = false
                             
                             if bbox.allInFront then
-                                vd.box.Visible = true
                                 vd.box.Size = Vector2.new(bbox.maxX - bbox.minX, bbox.maxY - bbox.minY)
                                 vd.box.Position = Vector2.new(bbox.minX, bbox.minY)
                                 
