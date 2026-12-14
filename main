@@ -1,4 +1,4 @@
--- v1.9.5
+-- v1.9.5 longer auto's hold
 local App = {
     Services = {},
     State = {
@@ -9330,7 +9330,7 @@ local function triggerPromptBurst(prompt, settingKey, count, interval)
         if not App.State.isScriptActive then break end
         if settingKey and not App.State.settings[settingKey] then break end
         if not prompt.Parent or not prompt.Enabled then break end
-        App.State.execState.triggerPrompt(prompt, 0.5)
+        App.State.execState.triggerPrompt(prompt, 1.0)
         if i < count then
             task.wait(interval)
         end
@@ -10166,7 +10166,7 @@ end))
                                 local pickedUp = false
                                 if App.State.settings.autoAirdrop and isCurrentGen() and prompt.Parent and prompt.Enabled then
                                     if isInstant then
-                                        local pickupDeadline = tick() + 4.5
+                                        local pickupDeadline = tick() + 6.0
                                         while tick() < pickupDeadline and App.State.isScriptActive and App.State.settings.autoAirdrop and isCurrentGen() do
                                             if not targetObj:IsDescendantOf(workspace) or not prompt:IsDescendantOf(workspace) or not prompt.Enabled then
                                                 pickedUp = true
@@ -10177,7 +10177,7 @@ end))
                                             end
                                             hrp.CFrame = mainPartForTarget.CFrame + Vector3.new(0, 3, 0)
                                             hrp.AssemblyLinearVelocity = Vector3.zero
-                                            App.State.execState.triggerPrompt(prompt, 0.5)
+                                            App.State.execState.triggerPrompt(prompt, 1.0)
                                             task.wait(0.15)
                                             if not targetObj:IsDescendantOf(workspace) or not prompt:IsDescendantOf(workspace) or not prompt.Enabled then
                                                 pickedUp = true
