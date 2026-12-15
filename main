@@ -1058,7 +1058,7 @@ App.State.settings = {
     hitSound = "none",
     hitSoundVolume = 3,
     ca_enabled = false, ca_type = "Dot", ca_colorR = 255, ca_colorG = 255, ca_colorB = 255, ca_size = 5,
-    accentR = 140, accentG = 120, accentB = 255
+    accentR = 255, accentG = 255, accentB = 255
 }
 
 -- Equipped weapon registry. Utility/tools listed below are deliberately excluded.
@@ -1838,11 +1838,122 @@ end
     App.UI.Theme = {
         Background = Color3.fromRGB(10, 10, 14), BackgroundTrans = 0.15,
         PanelBG = Color3.fromRGB(18, 18, 24), PanelTrans = 0.1,
-        Accent = Color3.fromRGB(140, 120, 255), TextMain = Color3.fromRGB(245, 245, 250),
+        Accent = Color3.fromRGB(255, 255, 255), TextMain = Color3.fromRGB(245, 245, 250),
         TextSub = Color3.fromRGB(160, 160, 175), Border = Color3.fromRGB(45, 45, 60), OffColor = Color3.fromRGB(25, 25, 32)
     }
 
-App.UI.sendBindNotification = function(funcName, state, duration)
+    do
+        local activeCard, activeLbl, activeFill, activeStroke = nil, nil, nil, nil
+        local activeLabelPrefix = "Loading..."
+        local loadGen = 0
+
+        local function closeLoadCard(targetGen)
+            if targetGen and targetGen ~= loadGen then return end
+            local card = activeCard
+            local lbl = activeLbl
+            local st = activeStroke
+            activeCard, activeLbl, activeFill, activeStroke = nil, nil, nil, nil
+            if not card or not card.Parent then return end
+            local twOut = App.Services.TweenService:Create(card, TweenInfo.new(0.35, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {
+                Position = UDim2.new(0.5, 0, 0, -56),
+                BackgroundTransparency = 1
+            })
+            if lbl then App.Services.TweenService:Create(lbl, TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {TextTransparency = 1}):Play() end
+            if st then App.Services.TweenService:Create(st, TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Transparency = 1}):Play() end
+            table.insert(App.State.activeTweens, twOut)
+            twOut:Play()
+            twOut.Completed:Connect(function()
+                pcall(function() if card and card.Parent then card:Destroy() end end)
+            end)
+        end
+
+        App.UI.showLoadingProgress = function(labelPrefix, initialPct)
+            if not App.UI.NotifGui or not App.UI.NotifGui.Parent then return end
+            loadGen = loadGen + 1
+            if activeCard and activeCard.Parent then
+                pcall(function() activeCard:Destroy() end)
+            end
+            activeLabelPrefix = tostring(labelPrefix or "Loading...")
+            local pct = math.clamp(tonumber(initialPct) or 0.05, 0, 1)
+
+            local loadCard = Instance.new("Frame", App.UI.NotifGui)
+            loadCard.Name = "LoadingProgressCard"
+            loadCard.Size = UDim2.new(0, 220, 0, 38)
+            loadCard.AnchorPoint = Vector2.new(0.5, 0)
+            loadCard.Position = UDim2.new(0.5, 0, 0, -56)
+            loadCard.BackgroundColor3 = App.UI.Theme.PanelBG
+            loadCard.BackgroundTransparency = 0.08
+            loadCard.ZIndex = 50
+            loadCard.ClipsDescendants = true
+            Instance.new("UICorner", loadCard).CornerRadius = UDim.new(0, 6)
+            local loadStroke = Instance.new("UIStroke", loadCard)
+            loadStroke.Color = App.UI.Theme.Border
+            loadStroke.Thickness = 1
+
+            local loadLbl = Instance.new("TextLabel", loadCard)
+            loadLbl.Size = UDim2.new(1, -16, 0, 18)
+            loadLbl.Position = UDim2.new(0, 8, 0, 4)
+            loadLbl.BackgroundTransparency = 1
+            loadLbl.Text = string.format("%s %d%%", activeLabelPrefix, math.floor(pct * 100 + 0.5))
+            loadLbl.TextColor3 = App.UI.Theme.TextMain
+            loadLbl.Font = Enum.Font.GothamBold
+            loadLbl.TextSize = 12
+            loadLbl.TextXAlignment = Enum.TextXAlignment.Left
+            loadLbl.ZIndex = 51
+
+            local track = Instance.new("Frame", loadCard)
+            track.Size = UDim2.new(1, -16, 0, 5)
+            track.Position = UDim2.new(0, 8, 1, -10)
+            track.BackgroundColor3 = App.UI.Theme.OffColor
+            track.BorderSizePixel = 0
+            track.ZIndex = 51
+            Instance.new("UICorner", track).CornerRadius = UDim.new(0, 3)
+
+            local fill = Instance.new("Frame", track)
+            fill.Size = UDim2.new(pct, 0, 1, 0)
+            fill.BackgroundColor3 = App.UI.Theme.Accent
+            fill.BorderSizePixel = 0
+            fill.ZIndex = 52
+            Instance.new("UICorner", fill).CornerRadius = UDim.new(0, 3)
+
+            activeCard, activeLbl, activeFill, activeStroke = loadCard, loadLbl, fill, loadStroke
+
+            local loadTwIn = App.Services.TweenService:Create(loadCard, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+                Position = UDim2.new(0.5, 0, 0, 12)
+            })
+            table.insert(App.State.activeTweens, loadTwIn)
+            loadTwIn:Play()
+        end
+
+        App.UI.setLoadingProgress = function(pct, yieldFrame, labelPrefix)
+            if not activeCard or not activeCard.Parent then return end
+            if labelPrefix then activeLabelPrefix = tostring(labelPrefix) end
+            local clamped = math.clamp(tonumber(pct) or 0, 0, 1)
+            if activeLbl then
+                activeLbl.Text = string.format("%s %d%%", activeLabelPrefix, math.floor(clamped * 100 + 0.5))
+            end
+            if activeFill then
+                local barTw = App.Services.TweenService:Create(activeFill, TweenInfo.new(0.16, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+                    Size = UDim2.new(clamped, 0, 1, 0)
+                })
+                barTw:Play()
+            end
+            if clamped >= 1 then
+                local curGen = loadGen
+                task.delay(0.25, function() closeLoadCard(curGen) end)
+            elseif yieldFrame ~= false and App.Services and App.Services.RunService then
+                pcall(function() App.Services.RunService.Heartbeat:Wait() end)
+            end
+        end
+
+        App.UI.closeLoadingProgress = function()
+            closeLoadCard(loadGen)
+        end
+
+        App.UI.showLoadingProgress("Loading...", 0.05)
+    end
+
+App.UI.sendBindNotification = function(funcName, state, duration, opts)
         local displayString = ""
         local tColor = App.UI.Theme.Accent
         local barColor = App.UI.Theme.Accent
@@ -1859,10 +1970,11 @@ App.UI.sendBindNotification = function(funcName, state, duration)
         end
         
         local notifDuration = duration or 3
+        local hasAction = type(opts) == "table" and type(opts.actionText) == "string" and type(opts.onAction) == "function"
 
         local textService = App.Services.TextService
         local bounds = textService:GetTextSize(displayString, 13, Enum.Font.GothamBold, Vector2.new(160, 9999))
-        local targetHeight = math.max(32, bounds.Y + 15)
+        local targetHeight = math.max(32, bounds.Y + 15) + (hasAction and 24 or 0)
 
         local wrapper = Instance.new("Frame", App.UI.NotifContainer)
         wrapper.Size = UDim2.new(1, 0, 0, targetHeight)
@@ -1880,7 +1992,7 @@ App.UI.sendBindNotification = function(funcName, state, duration)
         stroke.Thickness = 1
         
         local text = Instance.new("TextLabel", notif)
-        text.Size = UDim2.new(1, -10, 1, -6)
+        text.Size = UDim2.new(1, -10, 1, hasAction and -28 or -6)
         text.Position = UDim2.new(0, 5, 0, 3)
         text.BackgroundTransparency = 1
         text.TextWrapped = true
@@ -1897,6 +2009,40 @@ App.UI.sendBindNotification = function(funcName, state, duration)
 
         local barCorner = Instance.new("UICorner", bar)
         barCorner.CornerRadius = UDim.new(0, 6)
+
+        local closed = false
+        local function closeNotif()
+            if closed then return end
+            closed = true
+            local twOut = App.Services.TweenService:Create(notif, TweenInfo.new(0.5, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {Position = UDim2.new(1, 50, 0, 0)})
+            table.insert(App.State.activeTweens, twOut)
+            twOut:Play()
+            twOut.Completed:Connect(function() pcall(function() wrapper:Destroy() end) end)
+        end
+
+        if hasAction then
+            local actBtn = Instance.new("TextButton", notif)
+            actBtn.Size = UDim2.new(0, 74, 0, 18)
+            actBtn.AnchorPoint = Vector2.new(0.5, 1)
+            actBtn.Position = UDim2.new(0.5, 0, 1, -7)
+            actBtn.BackgroundColor3 = App.UI.Theme.OffColor
+            actBtn.AutoButtonColor = false
+            actBtn.Text = opts.actionText
+            actBtn.TextColor3 = Color3.fromRGB(255, 110, 110)
+            actBtn.Font = Enum.Font.GothamBold
+            actBtn.TextSize = 11
+            Instance.new("UICorner", actBtn).CornerRadius = UDim.new(0, 4)
+            local actStroke = Instance.new("UIStroke", actBtn)
+            actStroke.Color = App.UI.Theme.Border
+            actStroke.Thickness = 1
+
+            actBtn.MouseButton1Click:Connect(function()
+                if closed then return end
+                actBtn.Active = false
+                pcall(opts.onAction)
+                closeNotif()
+            end)
+        end
         
         local twIn = App.Services.TweenService:Create(notif, TweenInfo.new(0.5, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Position = UDim2.new(0, 0, 0, 0)})
         table.insert(App.State.activeTweens, twIn)
@@ -1908,10 +2054,7 @@ App.UI.sendBindNotification = function(funcName, state, duration)
 
         task.delay(notifDuration, function()
             if not App.State.isScriptActive then return end
-            local twOut = App.Services.TweenService:Create(notif, TweenInfo.new(0.5, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {Position = UDim2.new(1, 50, 0, 0)})
-            table.insert(App.State.activeTweens, twOut)
-            twOut:Play()
-            twOut.Completed:Connect(function() pcall(function() wrapper:Destroy() end) end)
+            closeNotif()
         end)
     end
 
@@ -2057,7 +2200,18 @@ task.delay(0.5, function()
         if App.State.execState.savedChoice == nil then
             App.UI.sendSimpleModePrompt()
         elseif App.State.execState.savedChoice == "yes" then
-            App.UI.sendBindNotification("Simple mode enabled (remembered)", nil, 7.5)
+            App.UI.sendBindNotification("Simple mode enabled (remembered)", nil, 7.5, {
+                actionText = "Disable",
+                onAction = function()
+                    App.State.execState.savedChoice = nil
+                    if type(delfile) == "function" then
+                        pcall(delfile, App.State.execState.choicePath)
+                    elseif type(writefile) == "function" then
+                        pcall(writefile, App.State.execState.choicePath, "")
+                    end
+                    App.UI.sendBindNotification("Simple mode memory cleared (re-execute to apply)", nil, 5)
+                end
+            })
         end
     end
 
@@ -2123,6 +2277,7 @@ App.UI.addGlowAndBlink = function(btn, corner, autoBindClick, bgFunc, txtFunc)
 end
 end
 
+if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.12) end
 -- === MODULE: ui/auth.lua ===
 do
 do
@@ -2500,6 +2655,7 @@ end))
 end
 end
 
+if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.2) end
 -- === MODULE: ui/factories.lua ===
 do
 App.UI.tabs = {}
@@ -3796,6 +3952,7 @@ end
 end
 
 local okUIInit, errUIInit = xpcall(function()
+if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.28) end
 -- === MODULE: ui/main_window.lua ===
 do
 local guiVisible = false
@@ -4594,6 +4751,7 @@ do
 end
 end
 
+if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.36) end
 -- === MODULE: ui/windows/dev_tools.lua ===
 do
 -- (fix) invalid "local App.UI..." declaration removed; fields are assigned below
@@ -5391,6 +5549,7 @@ task.spawn(function() task.wait(0.5); App.State.shared.refreshCustomTps() end)
 end
 end
 
+if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.44) end
 -- === MODULE: ui/windows/whitelist.lua ===
 do
 do
@@ -5924,11 +6083,18 @@ do
             end
         end
         if learnedAny then
-            for _, candidate in ipairs(game:GetDescendants()) do
-                if candidate:IsA("Sound") and isLearnedHitSound(candidate) then
-                    syncSoundObjectMute(candidate)
+            task.spawn(function()
+                local descs = game:GetDescendants()
+                for idx, candidate in ipairs(descs) do
+                    if not App.State.isScriptActive or not isCurrentGen() then return end
+                    if candidate:IsA("Sound") and isLearnedHitSound(candidate) then
+                        syncSoundObjectMute(candidate)
+                    end
+                    if idx % 1200 == 0 and App.Services and App.Services.RunService then
+                        pcall(function() App.Services.RunService.Heartbeat:Wait() end)
+                    end
                 end
-            end
+            end)
         end
     end
 
@@ -5999,13 +6165,20 @@ do
     end
 
     local function applyHitSoundMuting()
-        pcall(function()
-            for _, candidate in ipairs(game:GetDescendants()) do
-                if candidate:IsA("Sound") then
-                    watchGameSound(candidate)
-                    syncSoundObjectMute(candidate)
+        task.spawn(function()
+            pcall(function()
+                local descs = game:GetDescendants()
+                for idx, candidate in ipairs(descs) do
+                    if not App.State.isScriptActive or not isCurrentGen() then return end
+                    if candidate:IsA("Sound") then
+                        watchGameSound(candidate)
+                        syncSoundObjectMute(candidate)
+                    end
+                    if idx % 1200 == 0 and App.Services and App.Services.RunService then
+                        pcall(function() App.Services.RunService.Heartbeat:Wait() end)
+                    end
                 end
-            end
+            end)
         end)
     end
 
@@ -6703,6 +6876,7 @@ do
     end)
 end
 
+if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.52) end
 -- === MODULE: ui/windows/configs.lua ===
 do
 do
@@ -6944,7 +7118,11 @@ do
         return out
     end
 
+    local isLoadingConfig = false
     local function doLoadConfig()
+        if isLoadingConfig then return end
+        isLoadingConfig = true
+        local okLoadAll, errLoadAll = pcall(function()
         local cleanName = sanitizeCfgName(currentConfigName)
         if not cleanName then
             warn("[config] invalid active config name")
@@ -7132,6 +7310,9 @@ do
             return
         end
 
+        if App.UI.showLoadingProgress then App.UI.showLoadingProgress("Loading config...", 0.15) end
+        if App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.25) end
+
         -- Phase 2: Snapshot & Transactional Apply with Full UI Rollback
         local snapshot = deepCopySimple(settings)
         local okTx, txErr = pcall(function()
@@ -7145,10 +7326,17 @@ do
                 elseif App.State.uiUpdaters.accentR then
                     App.State.uiUpdaters.accentR(settings.accentR)
                 end
+                if App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.35) end
             end
 
-            for k, v in pairs(pending) do
+            local applyKeys = {}
+            for k in pairs(pending) do table.insert(applyKeys, k) end
+            local totalKeys = math.max(#applyKeys, 1)
+
+            for idx, k in ipairs(applyKeys) do
+                local v = pending[k]
                 if k == "binds" then
+                    local bIdx = 0
                     for bindK, keyEnum in pairs(v) do
                         if keyEnum == false or keyEnum == Enum.KeyCode.Unknown then
                             settings.binds[bindK] = nil
@@ -7156,28 +7344,65 @@ do
                             settings.binds[bindK] = keyEnum
                         end
                         if App.State.uiUpdaters["bind_" .. bindK] then App.State.uiUpdaters["bind_" .. bindK]() end
+                        bIdx = bIdx + 1
+                        if bIdx % 4 == 0 and App.Services and App.Services.RunService then
+                            pcall(function() App.Services.RunService.Heartbeat:Wait() end)
+                        end
                     end
                 elseif k == "whitelist" then
                     local oldWl = settings.whitelist or {}
                     settings.whitelist = v
-                    for name, _ in pairs(oldWl) do pcall(function() App.UI.updatePlayerRow(name) end) end
+                    local wIdx = 0
+                    for name, _ in pairs(oldWl) do
+                        pcall(function() App.UI.updatePlayerRow(name) end)
+                        wIdx = wIdx + 1
+                        if wIdx % 8 == 0 and App.Services and App.Services.RunService then
+                            pcall(function() App.Services.RunService.Heartbeat:Wait() end)
+                        end
+                    end
                     for name, isWl in pairs(v) do
-                        if isWl then pcall(function() App.UI.updatePlayerRow(name) end) end
+                        if isWl then
+                            pcall(function() App.UI.updatePlayerRow(name) end)
+                            wIdx = wIdx + 1
+                            if wIdx % 8 == 0 and App.Services and App.Services.RunService then
+                                pcall(function() App.Services.RunService.Heartbeat:Wait() end)
+                            end
+                        end
                     end
                 elseif k == "crateWhitelist" then
                     local oldCWl = settings.crateWhitelist or {}
                     settings.crateWhitelist = v
+                    local cwIdx = 0
                     for name, _ in pairs(oldCWl) do
                         pcall(function() if App.UI.updateCratePlayerRow then App.UI.updateCratePlayerRow(name) end end)
+                        cwIdx = cwIdx + 1
+                        if cwIdx % 8 == 0 and App.Services and App.Services.RunService then
+                            pcall(function() App.Services.RunService.Heartbeat:Wait() end)
+                        end
                     end
                     for name, isWl in pairs(v) do
-                        if isWl then pcall(function() if App.UI.updateCratePlayerRow then App.UI.updateCratePlayerRow(name) end end) end
+                        if isWl then
+                            pcall(function() if App.UI.updateCratePlayerRow then App.UI.updateCratePlayerRow(name) end end)
+                            cwIdx = cwIdx + 1
+                            if cwIdx % 8 == 0 and App.Services and App.Services.RunService then
+                                pcall(function() App.Services.RunService.Heartbeat:Wait() end)
+                            end
+                        end
                     end
                 elseif k == "accentR" or k == "accentG" or k == "accentB" then
                     settings[k] = v
                 else
                     settings[k] = v
                     if App.State.uiUpdaters[k] then App.State.uiUpdaters[k](v) end
+                end
+                if idx % 2 == 0 then
+                    if App.UI.setLoadingProgress then
+                        App.UI.setLoadingProgress(0.35 + 0.60 * (idx / totalKeys))
+                    elseif App.Services and App.Services.RunService then
+                        pcall(function() App.Services.RunService.Heartbeat:Wait() end)
+                    end
+                elseif App.State.uiUpdaters[k] and App.Services and App.Services.RunService then
+                    pcall(function() App.Services.RunService.Heartbeat:Wait() end)
                 end
             end
         end)
@@ -7204,7 +7429,16 @@ do
                     if not okRb then warn("[config:rollback:" .. tostring(sk) .. "] " .. tostring(errRb)) end
                 end
             end
+            if App.UI.closeLoadingProgress then App.UI.closeLoadingProgress() end
             if App.UI.sendBindNotification then App.UI.sendBindNotification("Config apply failed (rolled back)", "red") end
+        else
+            if App.UI.setLoadingProgress then App.UI.setLoadingProgress(1, false) end
+        end
+        end)
+        isLoadingConfig = false
+        if not okLoadAll then
+            if App.UI.closeLoadingProgress then App.UI.closeLoadingProgress() end
+            warn("[config] unexpected load error: " .. tostring(errLoadAll))
         end
     end
 
@@ -7461,7 +7695,10 @@ do
                 
                 for _, child in ipairs(ConfigList:GetChildren()) do if child:IsA("Frame") then child:Destroy() end end
                 
-                for _, cfgName in ipairs(cfgNames) do
+                for cfgIdx, cfgName in ipairs(cfgNames) do
+                    if cfgIdx % 6 == 0 and App.Services and App.Services.RunService then
+                        pcall(function() App.Services.RunService.Heartbeat:Wait() end)
+                    end
                     local realName = string.gsub(cfgName, " %[BROKEN%]", "")
                     local isFav = App.State.favorites[realName] or false
                     local Item = Instance.new("Frame", ConfigList)
@@ -7793,7 +8030,8 @@ do
 
             if not colorsMatch(oldAccent, newAccent) then
                 local roots = { App.UI.ScreenGui, App.UI.StatsGui, App.UI.NotifGui }
-                for _, root in ipairs(roots) do
+                local swappedCount = 0
+                for rIdx, root in ipairs(roots) do
                     if root then
                         for _, obj in ipairs(root:GetDescendants()) do
                             if not obj:GetAttribute("IgnoreAccentSwap") then
@@ -7808,6 +8046,10 @@ do
                                 elseif obj:IsA("GuiObject") then
                                     tweenAccentProp(obj, "BackgroundColor3", newAccent, oldAccent)
                                 end
+                            end
+                            swappedCount = swappedCount + 1
+                            if swappedCount % 100 == 0 and App.Services and App.Services.RunService then
+                                pcall(function() App.Services.RunService.Heartbeat:Wait() end)
                             end
                         end
                     end
@@ -7921,7 +8163,13 @@ do
             end)
         end
         
-        doLoadConfig()
+        while not App.State.isLoaded and App.State.isScriptActive and isCurrentGen() do
+            task.wait(0.05)
+        end
+        task.wait(0.35)
+        if App.State.isScriptActive and isCurrentGen() then
+            doLoadConfig()
+        end
         if App.State.shared.refreshConfigs then App.State.shared.refreshConfigs(true) end
         
         while isCurrentGen() do
@@ -7934,6 +8182,7 @@ do
 end
 end
 
+if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.62) end
 -- === MODULE: ui/pages/main_pages.lua ===
 do
 do
@@ -8665,6 +8914,7 @@ do
     end)
     App.UI.Factories.createSlider("Walkspeed Value", g, 16, 1000, App.State.settings.walkspeedValue, 1, "walkspeedValue")
     
+if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.65) end
     local FovGroup = App.UI.Factories.createGroup(App.UI.Pages.PlayerLeft)
     local fovAnimEnd = 0
     local fovAnimStart = 0
@@ -8710,6 +8960,36 @@ do
     local wasNativeFovControl = false
     local previousFovContext = "normal"
     local lastScriptFov = nil
+    local settingFovInternally = false
+    local currentFovAllowZoom = false
+    local fovCamPropConn = nil
+    local fovCamRef = nil
+    local function setCameraFovSafe(cam, val)
+        if not isCameraAlive(cam) then return end
+        settingFovInternally = true
+        pcall(function() cam.FieldOfView = val end)
+        settingFovInternally = false
+    end
+    local function bindCameraFovWatcher(cam)
+        if fovCamRef == cam and fovCamPropConn then return end
+        if fovCamPropConn then
+            pcall(function() fovCamPropConn:Disconnect() end)
+            fovCamPropConn = nil
+        end
+        fovCamRef = cam
+        if not isCameraAlive(cam) then return end
+        fovCamPropConn = cam:GetPropertyChangedSignal("FieldOfView"):Connect(function()
+            if settingFovInternally then return end
+            if not App.State.isScriptActive or not App.State.settings.customFovToggle then return end
+            if wasNativeFovControl then return end
+            local target = lastScriptFov or math.clamp(tonumber(App.State.settings.customFovValue) or 70, 5, 120)
+            local cur = cam.FieldOfView
+            if (not currentFovAllowZoom or cur >= 68) and math.abs(cur - target) > 0.25 then
+                setCameraFovSafe(cam, target)
+            end
+        end)
+        table.insert(App.State.scriptConnections, fovCamPropConn)
+    end
     local fovUIS = game:GetService("UserInputService")
     local lastZoomInputTime = 0
     local nativeZoomLatchUntil = 0
@@ -8727,7 +9007,7 @@ do
             lastZoomInputTime = tick()
         end
     end))
-    local lastSeatPart = nil
+    local lastSeatPart = (App.State.LocalPlayer and App.State.LocalPlayer.Character and App.State.LocalPlayer.Character:FindFirstChildOfClass("Humanoid") and App.State.LocalPlayer.Character:FindFirstChildOfClass("Humanoid").SeatPart) or nil
     local seatTransitionUntil = 0
     local wasCharacterUnavailable = false
     -- Independent zoom blockers: these remain active even when Custom FOV is disabled.
@@ -8760,11 +9040,12 @@ do
     end
     App.Features.refreshWeaponTools()
     -- Apply FOV after the game's camera controller has completed for this frame.
-    App.Services.RunService:BindToRenderStep(fovUpdateId, Enum.RenderPriority.Last.Value + 50, function()
+    App.Services.RunService:BindToRenderStep(fovUpdateId, Enum.RenderPriority.Last.Value + 5000, function()
         if not App.State.isScriptActive then return end
         local cam = workspace.CurrentCamera
         if isCameraAlive(cam) then
             App.State.Camera = cam
+            bindCameraFovWatcher(cam)
         elseif not isCameraAlive(App.State.Camera) then
             App.State.Camera = nil
         end
@@ -8932,21 +9213,29 @@ do
 
             local canVehicleZoom = inVehicle and not App.State.settings.disableVehicleZoom
             local canGunZoom = holdingWeapon and not App.State.settings.disableGunZoom
+            currentFovAllowZoom = (canVehicleZoom or canGunZoom)
             -- 70 is the game's neutral/reset FOV. Only values clearly below both
             -- neutral FOV and the configured FOV can represent a genuine zoom-in.
             local zoomThreshold = math.min(targetFov, 70) - 3
-            local gameIsActuallyZooming = not inSeatTransition and curFov < zoomThreshold
+            local gameIsActuallyZooming = false
+            if not inSeatTransition then
+                if inVehicle then
+                    gameIsActuallyZooming = curFov < 48
+                else
+                    gameIsActuallyZooming = curFov < zoomThreshold
+                end
+            end
             -- Zoom started by the player (Shift / mouse wheel): if the game moved FOV below what we last set, let it own FOV.
             local zoomInputHeld = fovUIS:IsKeyDown(Enum.KeyCode.LeftShift) or fovUIS:IsKeyDown(Enum.KeyCode.RightShift)
             if zoomInputHeld then lastZoomInputTime = now end
             if (canVehicleZoom or canGunZoom) and not inSeatTransition and (now - lastZoomInputTime) < 0.6 then
-                local base = lastScriptFov or targetFov
-                if curFov < base - 0.3 or curFov < targetFov - 0.3 and wasNativeFovControl then
+                if (lastScriptFov ~= nil and curFov < lastScriptFov - 0.5 and curFov < 69)
+                    or (wasNativeFovControl and curFov < targetFov - 0.5 and curFov < 69) then
                     gameIsActuallyZooming = true
                     nativeZoomLatchUntil = now + 2.5
                 end
             end
-            if not gameIsActuallyZooming and wasNativeFovControl and now < nativeZoomLatchUntil and curFov < targetFov - 0.3 and (canVehicleZoom or canGunZoom) then
+            if not gameIsActuallyZooming and wasNativeFovControl and now < nativeZoomLatchUntil and curFov < targetFov - 0.5 and curFov < 69 and (canVehicleZoom or canGunZoom) then
                 gameIsActuallyZooming = true
             end
             if now < forceExitUntil then gameIsActuallyZooming = false end
@@ -8989,11 +9278,11 @@ do
                 -- Smoothstep easing: starts and ends gently instead of snapping on the last frame.
                 local eased = progress * progress * (3 - 2 * progress)
                 local nextFov = fovAnimFrom + (targetFov - fovAnimFrom) * eased
-                cam.FieldOfView = nextFov
+                setCameraFovSafe(cam, nextFov)
                 lastScriptFov = nextFov
             else
                 fovAnimFrom = nil
-                cam.FieldOfView = targetFov
+                setCameraFovSafe(cam, targetFov)
                 lastScriptFov = targetFov
             end
         elseif fr.fovWasCustom then
@@ -9025,6 +9314,25 @@ do
         end
     end)
 
+    table.insert(App.State.scriptConnections, App.Services.RunService.RenderStepped:Connect(function()
+        if not App.State.isScriptActive or not App.State.settings.customFovToggle then return end
+        if wasNativeFovControl then return end
+        local cam = workspace.CurrentCamera
+        if not isCameraAlive(cam) then return end
+        local char = App.State.LocalPlayer and App.State.LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not hum or hum.Health <= 0 then return end
+        local target = lastScriptFov
+        if target == nil then
+            if cam.FieldOfView < 68 and currentFovAllowZoom then return end
+            target = math.clamp(tonumber(App.State.settings.customFovValue) or 70, 5, 120)
+        end
+        if math.abs(cam.FieldOfView - target) > 0.25 then
+            setCameraFovSafe(cam, target)
+        end
+    end))
+
+if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.68) end
     g = App.UI.Factories.createGroup(App.UI.Pages.CombatRight)
     App.UI.Factories.createToggle("Hitbox Expander", g, "hitboxExpander", function(state) if not state then App.Features.resetHitboxes() end end)
     App.UI.Factories.createSlider("Hitbox Size", g, 2, 50, App.State.settings.hitboxSize, 1, "hitboxSize")
@@ -9074,6 +9382,7 @@ do
 end
 
 do
+if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.7) end
     local g = App.UI.Factories.createGroup(App.UI.Pages.VisualsLeft)
     App.UI.Factories.createToggle("Player ESP", g, "esp")
     local grid = App.UI.Factories.createSubGrid(g)
@@ -9276,6 +9585,7 @@ do
     App.UI.Factories.createSlider("ESP Max Distance", g, 100, 5000, App.State.settings.espMaxDist, 50, "espMaxDist")
     end
 
+if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.715) end
     local CAGroup = App.UI.Factories.createGroup(App.UI.Pages.VisualsRight)
     App.UI.Factories.createActionButton("Custom Crosshair", CAGroup, function()
         if App.State.shared.toggleCustomAim then App.State.shared.toggleCustomAim() end
@@ -9846,6 +10156,7 @@ if App.State.startupCancelled or not isCurrentGen() then
     return
 end
 
+if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.72) end
 -- === MODULE: features/combat.lua ===
 App.Modules.run("features/combat", function(modScope)
 
@@ -10110,6 +10421,7 @@ do
 end
 end)
 
+if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.79) end
 -- === MODULE: features/player.lua ===
 App.Modules.run("features/player", function(modScope)
 local noFallDmgConn = nil
@@ -10718,6 +11030,7 @@ do
 end
 end)
 
+if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.85) end
 -- === MODULE: features/visuals.lua ===
 App.Modules.run("features/visuals", function(modScope)
 App.Features.getEntityData = function(model)
@@ -11514,6 +11827,7 @@ modScope:trackRenderStep(espBindId)
 end)
 end)
 
+if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.91) end
 -- === MODULE: features/autofarm.lua ===
 App.Modules.run("features/autofarm", function(modScope)
     modScope:addCleanup(function()
@@ -12830,6 +13144,7 @@ modScope:trackTask(task.spawn(function()
 end))
 end)
 
+if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.96) end
 -- === MODULE: features/rage.lua ===
 App.Modules.run("features/rage", function(modScope)
 if App.State.isWarTycoon and not App.State.execState.isSimpleMode then
@@ -14113,6 +14428,7 @@ do
 end
 
 if App.State.startupCancelled or not isCurrentGen() or not App.State.isScriptActive then
+    if App.UI and App.UI.closeLoadingProgress then pcall(App.UI.closeLoadingProgress) end
     if App.startupSafeUnload then App.startupSafeUnload() end
     return
 end
@@ -14120,4 +14436,5 @@ local myUnloaderId = App.Services.HttpService:GenerateGUID(false)
 sharedEnv.PlayerScriptUnloaders[myUnloaderId] = App.Core_Unload
 sharedEnv.PlayerScriptUnload = App.Core_Unload
 App.State.isLoaded = true
+if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(1, false) end
 end
