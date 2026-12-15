@@ -1355,7 +1355,7 @@ task.spawn(function()
         task.spawn(tryCaptureCharacterSpawn, char)
     end))
 
-    do
+    if not App.State.baseSpawnCapturedExact then
         local vis = App.State.findTycoonSpawnPart(getMyTycoon())
         if vis then
             setExactSpawn(vis.CFrame + Vector3.new(0, 3, 0))
@@ -9007,7 +9007,7 @@ if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.65) end
             lastZoomInputTime = tick()
         end
     end))
-    local lastSeatPart = (App.State.LocalPlayer and App.State.LocalPlayer.Character and App.State.LocalPlayer.Character:FindFirstChildOfClass("Humanoid") and App.State.LocalPlayer.Character:FindFirstChildOfClass("Humanoid").SeatPart) or nil
+    local lastSeatPart = nil -- nil на старте: если уже сидим в транспорте, сработает тот же путь, что и при посадке
     local seatTransitionUntil = 0
     local wasCharacterUnavailable = false
     -- Independent zoom blockers: these remain active even when Custom FOV is disabled.
@@ -9331,6 +9331,35 @@ if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.65) end
             setCameraFovSafe(cam, target)
         end
     end))
+
+    -- Failsafe: в транспорте жёстко возвращаем FOV из конфига, если игра держит его на 70.
+    -- Не вмешивается, пока игрок зумит (Shift/колесо) или FOV явно ниже 48.
+    local lastVehFovDbg = 0
+    local function vehicleFovEnforce()
+        if not App.State.isScriptActive or not App.State.settings.customFovToggle then return end
+        if wasNativeFovControl then return end
+        local cam = workspace.CurrentCamera
+        if not isCameraAlive(cam) then return end
+        local char = App.State.LocalPlayer and App.State.LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not hum or hum.Health <= 0 or not hum.SeatPart then return end
+        local now = tick()
+        if fovUIS:IsKeyDown(Enum.KeyCode.LeftShift) or fovUIS:IsKeyDown(Enum.KeyCode.RightShift) or (now - lastZoomInputTime) < 0.6 then return end
+        if fovAnimFrom ~= nil and now < fovAnimEnd then return end
+        local target = math.clamp(tonumber(App.State.settings.customFovValue) or 70, 5, 120)
+        local cur = cam.FieldOfView
+        if cur >= 48 and math.abs(cur - target) > 0.25 then
+            if now - lastVehFovDbg > 5 then
+                lastVehFovDbg = now
+                print(string.format("[fov-dbg] vehicle cur=%.1f target=%.1f native=%s transition=%s", cur, target, tostring(wasNativeFovControl), tostring(now < seatTransitionUntil)))
+            end
+            setCameraFovSafe(cam, target)
+            lastScriptFov = target
+        end
+    end
+    table.insert(App.State.scriptConnections, App.Services.RunService.Heartbeat:Connect(vehicleFovEnforce))
+    table.insert(App.State.scriptConnections, App.Services.RunService.Stepped:Connect(vehicleFovEnforce))
+    table.insert(App.State.scriptConnections, App.Services.RunService.RenderStepped:Connect(vehicleFovEnforce))
 
 if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.68) end
     g = App.UI.Factories.createGroup(App.UI.Pages.CombatRight)
@@ -10662,15 +10691,21 @@ App.Features.stopFreecam = function()
         end
         if App.State.Camera then
             App.State.Camera.CameraType = (saved.cameraType == Enum.CameraType.Scriptable) and Enum.CameraType.Custom or saved.cameraType
-            if saved.cameraSubject ~= nil then
-                pcall(function() App.State.Camera.CameraSubject = saved.cameraSubject end)
+            local subj = saved.cameraSubject
+            local subjValid = typeof(subj) == "Instance" and subj ~= App.State.freecamFocusPart
+                and subj:IsDescendantOf(workspace)
+                and (not subj:IsA("Humanoid") or subj.Health > 0)
+            if subjValid then
+                pcall(function() App.State.Camera.CameraSubject = subj end)
+                if saved.cameraFocus then
+                    pcall(function() App.State.Camera.Focus = saved.cameraFocus end)
+                end
             elseif App.State.LocalPlayer and App.State.LocalPlayer.Character then
+                -- старый Humanoid уничтожен (смерть в свободной камере) -> привязываем камеру к текущему
                 local hum = App.State.LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
                 if hum then pcall(function() App.State.Camera.CameraSubject = hum end) end
             end
-            if saved.cameraFocus then
-                pcall(function() App.State.Camera.Focus = saved.cameraFocus end)
-            end
+            App.State.Camera.CameraType = Enum.CameraType.Custom
         end
         if saved.mouseBehavior == Enum.MouseBehavior.LockCurrentPosition then
             App.Services.UserInputService.MouseBehavior = Enum.MouseBehavior.Default
@@ -10686,6 +10721,26 @@ App.Features.stopFreecam = function()
     if App.State.freecamFocusPart then
         pcall(function() App.State.freecamFocusPart:Destroy() end)
         App.State.freecamFocusPart = nil
+    end
+    -- Если во время свободной камеры был респавн, сохранённые части принадлежат мёртвому персонажу:
+    -- новый персонаж мог остаться анкорнутым и "висеть в воздухе".
+    if wasActive then
+        local curChar = App.State.LocalPlayer and App.State.LocalPlayer.Character
+        if curChar and (not saved or saved.char ~= curChar) then
+            for _, p in ipairs(curChar:GetChildren()) do
+                if p:IsA("BasePart") and p.Anchored then
+                    p.Anchored = false
+                    p.AssemblyLinearVelocity = Vector3.zero
+                end
+            end
+            local hum2 = curChar:FindFirstChildOfClass("Humanoid")
+            if hum2 then
+                hum2.PlatformStand = false
+                pcall(function() hum2:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+            end
+            local an = curChar:FindFirstChild("Animate")
+            if an and an:IsA("LocalScript") then an.Disabled = false end
+        end
     end
 end
 
@@ -10915,6 +10970,7 @@ do
                 cameraFocus = App.State.Camera.Focus,
                 mouseBehavior = App.Services.UserInputService.MouseBehavior,
                 replicationFocus = App.State.LocalPlayer.ReplicationFocus,
+                char = App.State.LocalPlayer.Character,
             }
             if App.State.LocalPlayer.Character then
                 for _, p in ipairs(App.State.LocalPlayer.Character:GetChildren()) do
@@ -10955,7 +11011,7 @@ do
                             table.remove(activeCalls, i)
                         end
                     end
-                    if #activeCalls >= 12 then return end
+                    if #activeCalls >= 24 then return end
                     local token = now
                     table.insert(activeCalls, token)
                     task.spawn(function()
@@ -10976,7 +11032,7 @@ do
                         local look = cam.CFrame.LookVector
                         local right = cam.CFrame.RightVector
                         local movedDist = lastStreamPos and (pos - lastStreamPos).Magnitude or math.huge
-                        local turned = lastLook and (look:Dot(lastLook) < 0.92) or true
+                        local turned = (lastLook == nil) or (look:Dot(lastLook) < 0.92)
                         if movedDist >= 45 or turned or (now - lastStreamTime) >= 0.6 then
                             lastStreamPos = pos
                             lastLook = look
@@ -12695,6 +12751,24 @@ end))
                                     end
                                 end
                             end
+                        end
+
+                        if not targetObj and not skippedNearbyAirdrop and collectibles
+                            and type(App.State.settings.airdropTypes) == "table" and App.State.settings.airdropTypes.medal ~= false
+                            and (tick() - (App.State._medalDbgT or 0)) > 15 then
+                            App.State._medalDbgT = tick()
+                            local found = 0
+                            for _, o in ipairs(collectibles:GetDescendants()) do
+                                local ln = string.lower(o.Name)
+                                if string.find(ln, "medal", 1, true) or string.find(ln, "box", 1, true) or string.find(ln, "airdrop", 1, true) then
+                                    found = found + 1
+                                    if found <= 8 then
+                                        local pr = o:FindFirstChildWhichIsA("ProximityPrompt", true)
+                                        print(string.format("[medal-dbg] %s (%s) parent=%s prompt=%s enabled=%s", o:GetFullName(), o.ClassName, o.Parent and o.Parent.Name or "nil", tostring(pr ~= nil), tostring(pr and pr.Enabled)))
+                                    end
+                                end
+                            end
+                            if found == 0 then print("[medal-dbg] в Collectibles Workspace нет объектов medal/box/airdrop") end
                         end
 
                         if not targetObj and skippedNearbyAirdrop then
