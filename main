@@ -11820,13 +11820,13 @@ App.Features.getEntityData = function(model)
     local cachedData = App.State.entityDataCache[model]
     if cachedData then
         local a, h = cachedData.anchor, cachedData.healthNode
-        if (h and not h:IsDescendantOf(model)) or (a and not a:IsDescendantOf(model)) then
+        if h and not h:IsDescendantOf(model) then
             deadEntityModels[model] = true
             cachedData.dead = true
             return cachedData
         end
         local ttl = (cachedData.hasHealth and cachedData.visibleParts and #cachedData.visibleParts > 0) and 30 or 1
-        if (tick() - cachedData.t) < ttl then
+        if (tick() - cachedData.t) < ttl and (not a or a:IsDescendantOf(model)) then
             cachedData.owner = model:GetAttribute("Owner")
             cachedData.team = model:GetAttribute("Team")
             return cachedData
@@ -11858,7 +11858,7 @@ App.Features.getEntityData = function(model)
             local ld = string.lower(d.Name)
             if ld == "destroyed" or ld == "dead" or ld == "exploded" or ld == "detonated" or ld == "broken" or ld == "isdead" then
                 data.deadFlagNode = d
-            elseif ld == "alive" or ld == "active" then
+            elseif ld == "alive" then
                 data.aliveFlagNode = d
             end
         elseif not data.healthNode then
@@ -11938,7 +11938,7 @@ end
 App.Features.checkEntityHealth = function(model)
     if not model or not model.Parent or not model:IsDescendantOf(workspace) then return false, 0, true end
     if deadEntityModels[model] then return false, 0, true end
-    if model:GetAttribute("Destroyed") == true or model:GetAttribute("Dead") == true or model:GetAttribute("Exploded") == true or model:GetAttribute("Detonated") == true or model:GetAttribute("Broken") == true or model:GetAttribute("IsDead") == true or model:GetAttribute("Active") == false then
+    if model:GetAttribute("Destroyed") == true or model:GetAttribute("Dead") == true or model:GetAttribute("Exploded") == true or model:GetAttribute("Detonated") == true or model:GetAttribute("Broken") == true or model:GetAttribute("IsDead") == true then
         deadEntityModels[model] = true
         return false, 0, true
     end
@@ -11955,14 +11955,13 @@ App.Features.checkEntityHealth = function(model)
     end
 
     if data.visibleParts and #data.visibleParts > 0 then
-        local anyVisible = false
+        local visCount = 0
         for _, p in ipairs(data.visibleParts) do
             if p and p.Parent and p:IsDescendantOf(model) and p.Transparency < 0.99 then
-                anyVisible = true
-                break
+                visCount = visCount + 1
             end
         end
-        if not anyVisible then
+        if visCount == 0 or (#data.visibleParts >= 4 and (visCount / #data.visibleParts) < 0.3) then
             return false, 0, data.hasHealth
         end
     end
