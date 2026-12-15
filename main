@@ -1170,6 +1170,12 @@ end
     App.State.baseSpawnCapturedExact = false
     App.State.baseSpawnCapturedFromResetOrTeleport = false
     App.State.droneWarningAck = (sharedEnv and sharedEnv.__PS_DroneWarningAck == true) or false
+    if not App.State.droneWarningAck and type(isfile) == "function" and type(readfile) == "function" then
+        local okAck, ackData = pcall(function()
+            return isfile("PlayerCfg_DroneWarningAck.txt") and readfile("PlayerCfg_DroneWarningAck.txt") == "true"
+        end)
+        if okAck and ackData then App.State.droneWarningAck = true end
+    end
     App.State.customSpawnCFrame = nil
     App.State.wasNoclip = false
     App.State.wasFlying = false
@@ -3411,6 +3417,7 @@ App.UI.showDroneWarningModal = function()
         okBtn.Active = false
         App.State.droneWarningAck = true
         if sharedEnv then sharedEnv.__PS_DroneWarningAck = true end
+        if type(writefile) == "function" then pcall(writefile, "PlayerCfg_DroneWarningAck.txt", "true") end
         local twClose = App.Services.TweenService:Create(win, TweenInfo.new(0.22, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {
             Size = UDim2.new(0, 0, 0, 0)
         })
@@ -12754,21 +12761,30 @@ end))
                         end
 
                         if not targetObj and not skippedNearbyAirdrop and collectibles
-                            and type(App.State.settings.airdropTypes) == "table" and App.State.settings.airdropTypes.medal ~= false
-                            and (tick() - (App.State._medalDbgT or 0)) > 15 then
-                            App.State._medalDbgT = tick()
-                            local found = 0
-                            for _, o in ipairs(collectibles:GetDescendants()) do
-                                local ln = string.lower(o.Name)
-                                if string.find(ln, "medal", 1, true) or string.find(ln, "box", 1, true) or string.find(ln, "airdrop", 1, true) then
-                                    found = found + 1
-                                    if found <= 8 then
-                                        local pr = o:FindFirstChildWhichIsA("ProximityPrompt", true)
-                                        print(string.format("[medal-dbg] %s (%s) parent=%s prompt=%s enabled=%s", o:GetFullName(), o.ClassName, o.Parent and o.Parent.Name or "nil", tostring(pr ~= nil), tostring(pr and pr.Enabled)))
+                            and type(App.State.settings.airdropTypes) == "table" and App.State.settings.airdropTypes.medal ~= false then
+                            local mdump = App.State._medalDumped
+                            if not mdump then mdump = setmetatable({}, {__mode = "k"}); App.State._medalDumped = mdump end
+                            for _, c in ipairs(collectibles:GetChildren()) do
+                                if string.find(string.lower(c.Name), "medal", 1, true) then
+                                    for _, k in ipairs(c:GetChildren()) do
+                                        if not mdump[k] then
+                                            mdump[k] = true
+                                            local lines = { "[medal-dbg] " .. k:GetFullName() .. " (" .. k.ClassName .. ")" }
+                                            local n = 0
+                                            for _, d in ipairs(k:GetDescendants()) do
+                                                n = n + 1
+                                                if n > 40 then table.insert(lines, "  ..."); break end
+                                                local extra = ""
+                                                if d:IsA("ProximityPrompt") then
+                                                    extra = string.format(" enabled=%s action=%s object=%s hold=%s dist=%s", tostring(d.Enabled), d.ActionText, d.ObjectText, tostring(d.HoldDuration), tostring(d.MaxActivationDistance))
+                                                end
+                                                table.insert(lines, "  " .. d:GetFullName():sub(#k:GetFullName() + 2) .. " [" .. d.ClassName .. "]" .. extra)
+                                            end
+                                            print(table.concat(lines, "\n"))
+                                        end
                                     end
                                 end
                             end
-                            if found == 0 then print("[medal-dbg] в Collectibles Workspace нет объектов medal/box/airdrop") end
                         end
 
                         if not targetObj and skippedNearbyAirdrop then
