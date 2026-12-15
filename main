@@ -6238,6 +6238,32 @@ do
         {name = "ah", id = "rbxassetid://17511127459"}
     }
 
+    -- Предзагруженные шаблоны: клон уже загруженного Sound играет мгновенно,
+    -- а новый Sound с SoundId каждый раз ждёт загрузки/декодирования (это и была задержка).
+    local hitSoundTemplates = {}
+    local function preloadHitSound(name)
+        local id
+        for _, v in ipairs(hitSoundsList) do
+            if v.name == name then id = v.id break end
+        end
+        if not id or id == "" or hitSoundTemplates[id] then return end
+        local tpl = Instance.new("Sound")
+        tpl.Name = "CustomHitSoundTemplate"
+        tpl.SoundId = id
+        tpl.Volume = 0
+        tpl.Parent = App.Services.SoundService
+        hitSoundTemplates[id] = tpl
+        task.spawn(function()
+            pcall(function() game:GetService("ContentProvider"):PreloadAsync({tpl}) end)
+        end)
+    end
+    App.Modules.registerCleanup("hit_sound_templates", function()
+        for id, tpl in pairs(hitSoundTemplates) do
+            pcall(function() tpl:Destroy() end)
+            hitSoundTemplates[id] = nil
+        end
+    end)
+
     local hsBtns = {}
     for i, soundData in ipairs(hitSoundsList) do
         local Item = Instance.new("Frame", HSScroll)
@@ -6282,6 +6308,7 @@ do
 
         Btn.MouseButton1Click:Connect(function()
             App.State.settings.hitSound = soundData.name
+            preloadHitSound(soundData.name)
             applyHitSoundMuting()
             for k, stroke in pairs(hsBtns) do
                 App.Services.TweenService:Create(stroke, TweenInfo.new(0.3), {Transparency = (k == App.State.settings.hitSound) and 0.2 or 1}):Play()
@@ -6300,6 +6327,7 @@ do
 
     App.State.uiUpdaters.hitSound = function(val)
         App.State.settings.hitSound = val
+        preloadHitSound(val)
         applyHitSoundMuting()
         for k, stroke in pairs(hsBtns) do
             if stroke then
@@ -6318,9 +6346,16 @@ do
                 end
             end
             if soundId ~= "" then
-                local s = Instance.new("Sound")
+                local tpl = hitSoundTemplates[soundId]
+                local s
+                if tpl and tpl.IsLoaded then
+                    s = tpl:Clone()
+                else
+                    preloadHitSound(App.State.settings.hitSound)
+                    s = Instance.new("Sound")
+                    s.SoundId = soundId
+                end
                 s.Name = "CustomHitSoundPlay"
-                s.SoundId = soundId
                 s.Volume = App.State.settings.hitSoundVolume or 3
                 s.Parent = App.Services.SoundService
                 s:Play()
@@ -6328,6 +6363,8 @@ do
             end
         end
     end
+
+    preloadHitSound(App.State.settings.hitSound)
 
     local lastClickTime = 0
     table.insert(App.State.scriptConnections, App.Services.UserInputService.InputBegan:Connect(function(input, gpe)
@@ -12018,6 +12055,81 @@ local function isPartStationary(part)
     return moved < 0.25 and vel < 0.5
 end
 
+do
+    -- Арбитр очереди auto-режимов: все включены одновременно, действует один за раз.
+    -- Приоритет: oil > crates > airdrop > build(покупка) > drones > build(сбор денег)
+    local S = App.State
+    local ORDER = { "autoOil", "autoCrates", "autoAirdrop", "buildBuy", "autoDrones", "buildCollect" }
+    local OWNER_KEY = { buildBuy = "autoBuild", buildCollect = "autoBuild" }
+    local Arb = { turn = nil, turnSince = 0, acted = {} }
+    App.Features.Arbiter = Arb
+
+    local function isEnabled(name)
+        local st = S.settings
+        if name == "buildBuy" or name == "buildCollect" then return st.autoBuild == true end
+        if name == "autoDrones" then return st.autoDrones == true and S.droneWarningAck == true end
+        return st[name] == true
+    end
+    local function indexOf(name)
+        for i, n in ipairs(ORDER) do if n == name then return i end end
+        return nil
+    end
+    local function firstEnabled()
+        for _, n in ipairs(ORDER) do if isEnabled(n) then return n end end
+        return nil
+    end
+    local function nextEnabledAfter(name)
+        local idx = indexOf(name) or 0
+        for step = 1, #ORDER do
+            local n = ORDER[((idx - 1 + step) % #ORDER) + 1]
+            if isEnabled(n) then return n end
+        end
+        return nil
+    end
+    local function setTurn(n)
+        Arb.turn = n
+        Arb.turnSince = tick()
+    end
+    local function refresh()
+        if S.autofarmOwner ~= nil then return end
+        local t = Arb.turn
+        if t == nil or not isEnabled(t) then
+            setTurn(firstEnabled())
+        elseif (tick() - Arb.turnSince) > 3 then
+            setTurn(nextEnabledAfter(t)) -- держатель очереди завис: пропускаем
+        end
+    end
+
+    -- true = сейчас не твоя очередь (или телепортом владеет другой режим)
+    function Arb.blocked(me)
+        local key = OWNER_KEY[me] or me
+        local o = S.autofarmOwner
+        if o ~= nil then return o ~= key end
+        if not isEnabled(me) then return false end
+        refresh()
+        return Arb.turn ~= me
+    end
+    -- занять телепорт (начало реальных действий)
+    function Arb.take(me)
+        S.autofarmOwner = OWNER_KEY[me] or me
+        Arb.acted[me] = true
+    end
+    -- конец итерации: если действовал, очередь начинается заново с высшего приоритета, иначе идёт дальше
+    function Arb.done(me)
+        if Arb.turn ~= me then return end
+        if S.autofarmOwner ~= nil then return end
+        local acted = Arb.acted[me]
+        Arb.acted[me] = nil
+        setTurn(acted and firstEnabled() or nextEnabledAfter(me))
+    end
+    -- передать очередь дальше, если она у роли, которая сейчас не может работать
+    function Arb.pass(name)
+        if Arb.turn == name and S.autofarmOwner == nil then
+            setTurn(nextEnabledAfter(name))
+        end
+    end
+end
+
 modScope:trackTask(spawnSupervised("autofarm#1", function()
     local function getTycoonPath()
         if not App.State.LocalPlayer.Team then return nil end
@@ -12040,6 +12152,7 @@ modScope:trackTask(spawnSupervised("autofarm#1", function()
     local wasAutoBuild = false
     local originalBuildPos = nil
     App.Features.farmRestore.build = function()
+        if App.State.autofarmOwner == "autoBuild" then App.State.autofarmOwner = nil end
         if wasAutoBuild then
             local char = App.State.LocalPlayer.Character
             local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -12117,7 +12230,13 @@ modScope:trackTask(spawnSupervised("autofarm#1", function()
             end
             
             local hrp = App.State.LocalPlayer.Character and App.State.LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-            if hrp then
+            local Arb = App.Features.Arbiter
+            local role = (#affordable > 0) and "buildBuy" or "buildCollect"
+            Arb.pass(role == "buildBuy" and "buildCollect" or "buildBuy")
+            if hrp and Arb.blocked(role) then
+                task.wait(0.1)
+            elseif hrp then
+                if role == "buildBuy" then Arb.take(role) end
                 if #affordable > 0 then
                     table.sort(affordable, function(a, b)
                         if a.isRebirth and not b.isRebirth then return true end
@@ -12137,6 +12256,8 @@ modScope:trackTask(spawnSupervised("autofarm#1", function()
                             end
                         end
                     end
+                    if App.State.autofarmOwner == "autoBuild" then App.State.autofarmOwner = nil end
+                    Arb.done(role)
                 else
                     local cashPart = App.State.getCashGiverPart and App.State.getCashGiverPart()
                     if cashPart then
@@ -12145,10 +12266,12 @@ modScope:trackTask(spawnSupervised("autofarm#1", function()
                             hrp.AssemblyLinearVelocity = Vector3.zero
                         end
                     end
+                    Arb.done(role)
                     task.wait(1)
                 end
             end
         else
+            if App.State.autofarmOwner == "autoBuild" then App.State.autofarmOwner = nil end
             if wasAutoBuild then
                 local char = App.State.LocalPlayer.Character
                 local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -12222,7 +12345,7 @@ modScope:trackTask(spawnSupervised("autofarm#2", function()
     end
 
     while isCurrentGen() do
-        if App.State.isFinishingCollectible or (App.State.autofarmOwner ~= nil and App.State.autofarmOwner ~= "autoCrates") then
+        if App.State.isFinishingCollectible or App.Features.Arbiter.blocked("autoCrates") then
             task.wait(0.1)
             continue
         end
@@ -12245,7 +12368,7 @@ modScope:trackTask(spawnSupervised("autofarm#2", function()
                 end
                 if carrying then
                     if App.State.activeCollectibleOwner == "autoCrates" or App.State.activeCollectibleOwner == nil then
-                        App.State.autofarmOwner = "autoCrates"
+                        App.Features.Arbiter.take("autoCrates")
                     end
                     local part, turnPrompt = findCollectorPromptPart()
                     local targetCFrame = (part and (part.CFrame + Vector3.new(0, 3, 0))) or App.State.baseSpawnCFrame or (App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame())
@@ -12336,7 +12459,7 @@ modScope:trackTask(spawnSupervised("autofarm#2", function()
                     if targetCrate then
                         local part = targetCrate:FindFirstChild("MainPart") or targetCrate.PrimaryPart or targetCrate:FindFirstChildWhichIsA("BasePart")
                         if part and isPartStationary(part) and App.State.settings.autoCrates then
-                            App.State.autofarmOwner = "autoCrates"
+                            App.Features.Arbiter.take("autoCrates")
                             hrp.CFrame = part.CFrame + Vector3.new(0, 3, 0)
                             hrp.AssemblyLinearVelocity = Vector3.zero
                             task.wait(0.1)
@@ -12375,7 +12498,7 @@ modScope:trackTask(spawnSupervised("autofarm#2", function()
                                     local pickedUp = isCarryingCollectible(char) or (not targetCrate.Parent) or (cPrompt and (not cPrompt.Parent or not cPrompt.Enabled))
                                     if pickedUp then
                                         App.State.activeCollectibleOwner = "autoCrates"
-                                        App.State.autofarmOwner = "autoCrates"
+                                        App.Features.Arbiter.take("autoCrates")
                                     elseif App.State.autofarmOwner == "autoCrates" then
                                         App.State.autofarmOwner = nil
                                     end
@@ -12402,6 +12525,7 @@ modScope:trackTask(spawnSupervised("autofarm#2", function()
             firstCrateTurnIn = true
             originalPos = nil
         end
+        App.Features.Arbiter.done("autoCrates")
         task.wait(0.1)
     end
 end))
@@ -12465,7 +12589,7 @@ modScope:trackTask(spawnSupervised("autofarm#3", function()
     end
 
     while isCurrentGen() do
-        if App.State.isFinishingCollectible or (App.State.autofarmOwner ~= nil and App.State.autofarmOwner ~= "autoOil") then
+        if App.State.isFinishingCollectible or App.Features.Arbiter.blocked("autoOil") then
             task.wait(0.1)
             continue
         end
@@ -12488,7 +12612,7 @@ modScope:trackTask(spawnSupervised("autofarm#3", function()
                 end
                 if carrying then
                     if App.State.activeCollectibleOwner == "autoOil" or App.State.activeCollectibleOwner == nil then
-                        App.State.autofarmOwner = "autoOil"
+                        App.Features.Arbiter.take("autoOil")
                     end
                     local part, turnPrompt = findCollectorPromptPart()
                     local targetCFrame = (part and (part.CFrame + Vector3.new(0, 3, 0))) or App.State.baseSpawnCFrame or (App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame())
@@ -12544,7 +12668,7 @@ modScope:trackTask(spawnSupervised("autofarm#3", function()
                     if targetOil then
                         local part = targetOil:FindFirstChild("MainPart") or targetOil:FindFirstChild("mainpart")
                         if part and isPartStationary(part) and App.State.settings.autoOil then
-                            App.State.autofarmOwner = "autoOil"
+                            App.Features.Arbiter.take("autoOil")
                             hrp.CFrame = part.CFrame + Vector3.new(0, 6, 0)
                             hrp.AssemblyLinearVelocity = Vector3.zero
                             task.wait(0.1)
@@ -12583,7 +12707,7 @@ modScope:trackTask(spawnSupervised("autofarm#3", function()
                                     local pickedUp = isCarryingCollectible(char) or (not targetOil.Parent) or (oPrompt and (not oPrompt.Parent or not oPrompt.Enabled))
                                     if pickedUp then
                                         App.State.activeCollectibleOwner = "autoOil"
-                                        App.State.autofarmOwner = "autoOil"
+                                        App.Features.Arbiter.take("autoOil")
                                     elseif App.State.autofarmOwner == "autoOil" then
                                         App.State.autofarmOwner = nil
                                     end
@@ -12610,6 +12734,7 @@ modScope:trackTask(spawnSupervised("autofarm#3", function()
             firstOilTurnIn = true
             originalPos = nil
         end
+        App.Features.Arbiter.done("autoOil")
         task.wait(0.1)
     end
 end))
@@ -12667,7 +12792,7 @@ end))
             if App.State.isFinishingCollectible
                 or App.State.activeCollectibleOwner == "autoCrates"
                 or App.State.activeCollectibleOwner == "autoOil"
-                or (App.State.autofarmOwner ~= nil and App.State.autofarmOwner ~= "autoAirdrop") then
+                or App.Features.Arbiter.blocked("autoAirdrop") then
                 task.wait(0.1)
                 continue
             end
@@ -12688,13 +12813,13 @@ end))
                         if App.State.autofarmOwner == "autoAirdrop" then App.State.autofarmOwner = nil end
                     end
                     local ownedByOther = (App.State.activeCollectibleOwner == "autoCrates" or App.State.activeCollectibleOwner == "autoOil")
-                        or (App.State.autofarmOwner ~= nil and App.State.autofarmOwner ~= "autoAirdrop")
+                        or App.Features.Arbiter.blocked("autoAirdrop")
                     if ownedByOther then
                         task.wait(0.1)
                         continue
                     end
                     if carrying then
-                        App.State.autofarmOwner = "autoAirdrop" 
+                        App.Features.Arbiter.take("autoAirdrop") 
                         hasMovedForAirdrop = true
                         local part, turnPrompt = findCollectorPromptPart()
                         local targetCFrame = (part and (part.CFrame + Vector3.new(0, 3, 0))) or App.State.baseSpawnCFrame or (App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame())
@@ -12792,19 +12917,21 @@ end))
                                 returnToOriginalPos(hrp)
                             end
                             if App.UI.sendBindNotification then App.UI.sendBindNotification("Airdrop was skipped, other players was nearby") end
+                            App.Features.Arbiter.done("autoAirdrop")
                             task.wait(1)
                             continue
                         end
 
                         if targetObj and mainPartForTarget then
                             if not isPartStationary(mainPartForTarget) or not App.State.settings.autoAirdrop then
+                                App.Features.Arbiter.done("autoAirdrop")
                                 task.wait(0.2)
                                 continue
                             end
 
                             local lowerName = string.lower(targetObj.Name)
                             local isOilAirdrop = string.find(lowerName, "oil", 1, true) ~= nil
-                            App.State.autofarmOwner = "autoAirdrop"
+                            App.Features.Arbiter.take("autoAirdrop")
                             hasMovedForAirdrop = true
 
                             if isOilAirdrop then
@@ -12838,7 +12965,7 @@ end))
                                         local pickedUp = isCarryingCollectible(char) or (not targetObj.Parent) or (oPrompt and (not oPrompt.Parent or not oPrompt.Enabled))
                                         if pickedUp then
                                             App.State.activeCollectibleOwner = "autoAirdrop"
-                                            App.State.autofarmOwner = "autoAirdrop"
+                                            App.Features.Arbiter.take("autoAirdrop")
                                             airdropFails[targetObj] = 0
                                             lastAirdrop = nil
                                             local turnPart = select(1, findCollectorPromptPart())
@@ -12947,6 +13074,7 @@ end))
                 hasMovedForAirdrop = false
                 lastAirdrop = nil
             end
+            App.Features.Arbiter.done("autoAirdrop")
             task.wait(0.2)
         end
     end))
@@ -13076,7 +13204,7 @@ end))
         while isCurrentGen() do
             if App.State.isFinishingCollectible
                 or App.State.activeCollectibleOwner ~= nil
-                or (App.State.autofarmOwner ~= nil and App.State.autofarmOwner ~= "autoDrones") then
+                or App.Features.Arbiter.blocked("autoDrones") then
                 task.wait(0.1)
                 continue
             end
@@ -13138,17 +13266,19 @@ end))
                             returnToOriginalDronePos(hrp)
                         end
                         if App.UI.sendBindNotification then App.UI.sendBindNotification("Drone was skipped, other players was nearby") end
+                        App.Features.Arbiter.done("autoDrones")
                         task.wait(1)
                         continue
                     end
 
                     if targetObj and mainPartForTarget then
                         if not isPartStationary(mainPartForTarget) or not App.State.settings.autoDrones then
+                            App.Features.Arbiter.done("autoDrones")
                             task.wait(0.2)
                             continue
                         end
 
-                        App.State.autofarmOwner = "autoDrones"
+                        App.Features.Arbiter.take("autoDrones")
                         hasMovedForDrone = true
 
                         hrp.CFrame = CFrame.new(mainPartForTarget.Position + Vector3.new(0, 3, 0))
@@ -13162,6 +13292,7 @@ end))
                         if isDroneUnderground(targetObj, mainPartForTarget, collectibles, char) then
                             ignoredDrones[targetObj] = tick()
                             returnToOriginalDronePos(hrp)
+                            App.Features.Arbiter.done("autoDrones")
                             task.wait(0.2)
                             continue
                         end
@@ -13238,6 +13369,7 @@ end))
                 hasMovedForDrone = false
                 lastDrone = nil
             end
+            App.Features.Arbiter.done("autoDrones")
             task.wait(0.2)
         end
     end))
