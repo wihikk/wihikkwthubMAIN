@@ -537,6 +537,9 @@ local function startupSafeUnload()
         pcall(App.Features.restoreMutedSounds)
     end
     pcall(function()
+        if App.Features and App.Features.restoreVehicleEngineVolume then
+            pcall(App.Features.restoreVehicleEngineVolume)
+        end
         if App.Features and App.Features.fovUpdateId and App.Services and App.Services.RunService then
             App.Services.RunService:UnbindFromRenderStep(App.Features.fovUpdateId)
         end
@@ -1047,7 +1050,7 @@ App.State.settings = {
     teamCheck = true, noclip = false, fly = false, flySpeed = 250,
     infiniteJump = false, customWalkspeed = false, walkspeedValue = 100, freeCam = false, freeCamSpeed = 100, customFovToggle = false, customFovValue = 70, disableGunZoom = false, disableVehicleZoom = false, hideScriptInterface = false,
     autoAirdrop = false, airdropTypes = { medal = true, research = true, money = true, oil = true }, autoCrates = false, autoOil = false, autoBuild = false,
-    noExplosions = false, antiAfk = false,
+    noExplosions = false, antiAfk = false, autoExecute = false, quietVehicleEngine = true,
     binds = { aimbot = nil, fly = nil, noclip = nil, clickTp = nil, customTp = nil, freeCam = nil, collectCash = nil },
     whitelist = {},
     crateWhitelist = {},
@@ -6699,7 +6702,7 @@ do
         walkspeedValue = { type = "number", min = 16, max = 1000 }, freeCam = "boolean",
         freeCamSpeed = { type = "number", min = 5, max = 1000 }, customFovToggle = "boolean",
         customFovValue = { type = "number", min = 5, max = 120 }, disableGunZoom = "boolean", disableVehicleZoom = "boolean", noFallDmg = "boolean",
-        shootWhileSprinting = "boolean", noExplosions = "boolean", antiAfk = "boolean", hideScriptInterface = "boolean",
+        shootWhileSprinting = "boolean", noExplosions = "boolean", antiAfk = "boolean", autoExecute = "boolean", quietVehicleEngine = "boolean", hideScriptInterface = "boolean",
         esp = "boolean", espBoxes = "boolean", espNames = "boolean", espDist = "boolean",
         espHealth = "boolean", espTeams = "boolean", espTeamsWhite = "boolean", weapon = "boolean",
         chams = "boolean", chamsPriority = { type = "string", allowed = { Character = true, Center = true } },
@@ -7918,6 +7921,7 @@ do
         local pgDescConn = nil
         local hasScannedPg = false
         local isScanningPg = false
+        local isCustomCrosshairActiveNow = false
         local mouseIconForcedHidden = false
         local mouseIconForcedVisible = false
         local savedMouseIcon = nil
@@ -7976,13 +7980,13 @@ do
                     hiddenCrosshairObjs[inst] = inst.Visible
                     local c = inst:GetPropertyChangedSignal("Visible"):Connect(function()
                         if App.State.isScriptActive and isCurrentGen() and App.State.settings.ca_enabled
-                            and not isPlayerSeatedInVehicle() and inst.Visible then
+                            and isCustomCrosshairActiveNow and not isPlayerSeatedInVehicle() and inst.Visible then
                             inst.Visible = false
                         end
                     end)
                     table.insert(crosshairPropConns, c)
                 end
-                if App.State.settings.ca_enabled and inst.Visible then
+                if App.State.settings.ca_enabled and isCustomCrosshairActiveNow and inst.Visible then
                     inst.Visible = false
                 end
             end
@@ -8188,6 +8192,7 @@ do
                 -- In a vehicle, never draw the custom reticle, even if the camera is in first person.
                 local isInVehicle = isPlayerSeatedInVehicle()
                 local showCustomCrosshair = isFirstPerson and not isInVehicle
+                isCustomCrosshairActiveNow = showCustomCrosshair
                 local targetAlpha = showCustomCrosshair and 1 or 0
                 local fadeSpeed = (targetAlpha > currentAlpha) and 8 or 14
                 currentAlpha = currentAlpha + (targetAlpha - currentAlpha) * math.min(1, (dt or 0.016) * fadeSpeed)
@@ -8204,29 +8209,28 @@ do
                         end)
                     end
                 end
-                -- Keep the game's vehicle reticle visible while the custom overlay is hidden.
-                pcall(suppressCachedCrosshairs, not isInVehicle)
+                -- Keep the game's reticle/cursor visible in third person and vehicles; suppress only when custom crosshair is active in first person.
+                pcall(suppressCachedCrosshairs, showCustomCrosshair)
                 -- Hide only the cursor icon while the mouse is locked to the center in first person
                 -- (the game's own cursor would be drawn on top of the custom reticle). MouseBehavior is never changed.
                 local menuOpen = App.UI.Frame and App.UI.Frame.Visible
                 local wantHideIcon = showCustomCrosshair and targetAlpha == 1 and not menuOpen
                     and App.Services.UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
                 if wantHideIcon then
-                    if not mouseIconForcedHidden then
-                        mouseIconForcedHidden = true
-                        savedMouseIconEnabled = App.Services.UserInputService.MouseIconEnabled
-                    end
                     if App.Services.UserInputService.MouseIconEnabled then
+                        if not mouseIconForcedHidden then
+                            mouseIconForcedHidden = true
+                            savedMouseIconEnabled = true
+                        end
                         pcall(function() App.Services.UserInputService.MouseIconEnabled = false end)
                     end
                 elseif mouseIconForcedHidden then
                     mouseIconForcedHidden = false
-                    local restoreEnabled = savedMouseIconEnabled
-                    if restoreEnabled == nil then restoreEnabled = true end
                     savedMouseIconEnabled = nil
-                    pcall(function() App.Services.UserInputService.MouseIconEnabled = restoreEnabled end)
+                    pcall(function() App.Services.UserInputService.MouseIconEnabled = true end)
                 end
             else
+                isCustomCrosshairActiveNow = false
                 currentAlpha = 0
                 if next(hiddenCrosshairObjs) ~= nil or next(hiddenCrosshairGuis) ~= nil or mouseIconForcedHidden or mouseIconForcedVisible or savedMouseBehavior ~= nil then
                     pcall(restoreInGameCrosshair)
@@ -9385,6 +9389,237 @@ do
 
     g = App.UI.Factories.createGroup(App.UI.Pages.MiscLeft)
     App.UI.Factories.createToggle("Anti AFK", g, "antiAfk")
+
+    do
+        local AUTO_EXEC_CODE = 'loadstring(game:HttpGet("https://raw.githubusercontent.com/wihikk/wihikkwthubMAIN/refs/heads/main/main"))()'
+        local autoExecFileName = "wihikkwthub_autoexec.lua"
+        local queuedOnThisTeleport = false
+
+        local function getQueueOnTeleport()
+            if type(queue_on_teleport) == "function" then return queue_on_teleport end
+            if type(queueonteleport) == "function" then return queueonteleport end
+            if type(syn) == "table" and type(syn.queue_on_teleport) == "function" then return syn.queue_on_teleport end
+            if type(fluxus) == "table" and type(fluxus.queue_on_teleport) == "function" then return fluxus.queue_on_teleport end
+            return nil
+        end
+
+        local function syncAutoExecFile(enabled)
+            local folders = { "../autoexec", "autoexec" }
+            for _, folder in ipairs(folders) do
+                local okDir, existsDir = pcall(function()
+                    return isfolder and isfolder(folder)
+                end)
+                if okDir and existsDir then
+                    local fpath = folder .. "/" .. autoExecFileName
+                    if enabled then
+                        if writefile then
+                            pcall(writefile, fpath, AUTO_EXEC_CODE)
+                        end
+                    else
+                        if isfile and delfile then
+                            pcall(function()
+                                if isfile(fpath) then delfile(fpath) end
+                            end)
+                        end
+                    end
+                end
+            end
+        end
+
+        App.Features.syncAutoExecute = function(state)
+            syncAutoExecFile(state == true)
+            if state == true then
+                local qot = getQueueOnTeleport()
+                if qot and not queuedOnThisTeleport then
+                    queuedOnThisTeleport = true
+                    pcall(qot, AUTO_EXEC_CODE)
+                end
+            else
+                queuedOnThisTeleport = false
+            end
+        end
+
+        if App.State.LocalPlayer then
+            table.insert(App.State.scriptConnections, App.State.LocalPlayer.OnTeleport:Connect(function(teleportState)
+                if not App.State.isScriptActive or not App.State.settings.autoExecute then return end
+                if teleportState == Enum.TeleportState.Started then
+                    local qot = getQueueOnTeleport()
+                    if qot and not queuedOnThisTeleport then
+                        queuedOnThisTeleport = true
+                        pcall(qot, AUTO_EXEC_CODE)
+                    end
+                end
+            end))
+        end
+
+        App.UI.Factories.createToggle("Auto Execute", g, "autoExecute", function(state)
+            App.Features.syncAutoExecute(state)
+        end)
+    end
+
+    do
+        local activeEngineEQs = setmetatable({}, { __mode = "k" })
+        local currentVeh = nil
+        local vehDescConn = nil
+        local seatHumConn = nil
+
+        local vehicleWorkspaceNames = {
+            ["Tank Workspace"] = true,
+            ["Plane Workspace"] = true,
+            ["Helicopter Workspace"] = true,
+            ["Boat Workspace"] = true,
+            ["Vehicle Workspace"] = true,
+            ["Hovercraft Workspace"] = true,
+            ["Drone Workspace"] = true,
+        }
+
+        local function getLocalVehicleModel()
+            local char = App.State.LocalPlayer and App.State.LocalPlayer.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local seat = hum and hum.SeatPart
+            if not seat then return nil end
+
+            local cur = seat
+            local lastModel = nil
+            while cur and cur ~= workspace do
+                if cur.Parent and vehicleWorkspaceNames[cur.Parent.Name] then
+                    return cur
+                end
+                if cur:IsA("Model") and cur ~= char then
+                    lastModel = cur
+                end
+                cur = cur.Parent
+            end
+            return lastModel
+        end
+
+        local function isEngineSound(snd)
+            if not snd or not snd:IsA("Sound") then return false end
+            local ln = string.lower(snd.Name)
+            local pn = snd.Parent and string.lower(snd.Parent.Name) or ""
+            for _, bad in ipairs({"shoot", "fire", "gun", "cannon", "missile", "rocket", "reload", "hit", "explosion", "horn", "siren", "beep", "alarm"}) do
+                if string.find(ln, bad, 1, true) then
+                    return false
+                end
+            end
+            for _, kw in ipairs({"engine", "idle", "motor", "drive", "rev", "rpm", "rotor", "heli", "jet", "turbine", "afterburner", "thruster", "prop", "track", "tread", "exhaust", "hum", "loop"}) do
+                if string.find(ln, kw, 1, true) or string.find(pn, kw, 1, true) then
+                    return true
+                end
+            end
+            return snd.Looped == true
+        end
+
+        local function applyQuietToSound(snd)
+            if not App.State.isScriptActive or not App.State.settings.quietVehicleEngine then return end
+            if not isEngineSound(snd) then return end
+            local existing = snd:FindFirstChild("__WT_QuietEngineEQ")
+            if existing then
+                activeEngineEQs[snd] = existing
+                return
+            end
+            local ok, eq = pcall(function()
+                local e = Instance.new("EqualizerSoundEffect")
+                e.Name = "__WT_QuietEngineEQ"
+                e.LowGain = -12
+                e.MidGain = -12
+                e.HighGain = -12
+                e.Priority = 10
+                e.Enabled = true
+                e.Parent = snd
+                return e
+            end)
+            if ok and eq then
+                activeEngineEQs[snd] = eq
+            end
+        end
+
+        local function restoreAllEngineSounds()
+            if vehDescConn then
+                pcall(function() vehDescConn:Disconnect() end)
+                vehDescConn = nil
+            end
+            currentVeh = nil
+            for snd, eq in pairs(activeEngineEQs) do
+                pcall(function()
+                    if eq and eq.Parent then eq:Destroy() end
+                end)
+                activeEngineEQs[snd] = nil
+            end
+        end
+
+        local function syncVehicleEngineQuiet()
+            if not App.State.isScriptActive or not App.State.settings.quietVehicleEngine then
+                restoreAllEngineSounds()
+                return
+            end
+            local veh = getLocalVehicleModel()
+            if veh ~= currentVeh then
+                restoreAllEngineSounds()
+                currentVeh = veh
+                if veh then
+                    for _, desc in ipairs(veh:GetDescendants()) do
+                        if desc:IsA("Sound") then
+                            applyQuietToSound(desc)
+                        end
+                    end
+                    vehDescConn = veh.DescendantAdded:Connect(function(desc)
+                        if desc:IsA("Sound") then
+                            applyQuietToSound(desc)
+                        end
+                    end)
+                end
+            elseif veh then
+                for _, desc in ipairs(veh:GetDescendants()) do
+                    if desc:IsA("Sound") and not activeEngineEQs[desc] then
+                        applyQuietToSound(desc)
+                    end
+                end
+            end
+        end
+
+        local function bindCharacterSeat(char)
+            if seatHumConn then
+                pcall(function() seatHumConn:Disconnect() end)
+                seatHumConn = nil
+            end
+            if not char then
+                syncVehicleEngineQuiet()
+                return
+            end
+            task.spawn(function()
+                local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
+                if not hum or not App.State.isScriptActive then return end
+                seatHumConn = hum:GetPropertyChangedSignal("SeatPart"):Connect(syncVehicleEngineQuiet)
+                table.insert(App.State.scriptConnections, seatHumConn)
+                syncVehicleEngineQuiet()
+            end)
+        end
+
+        if App.State.LocalPlayer then
+            if App.State.LocalPlayer.Character then
+                bindCharacterSeat(App.State.LocalPlayer.Character)
+            end
+            table.insert(App.State.scriptConnections, App.State.LocalPlayer.CharacterAdded:Connect(bindCharacterSeat))
+        end
+
+        App.Features.restoreVehicleEngineVolume = restoreAllEngineSounds
+
+        App.UI.Factories.createToggle("Quiet Vehicle Engine (-75%)", g, "quietVehicleEngine", function(state)
+            syncVehicleEngineQuiet()
+        end)
+
+        task.spawn(function()
+            while App.State.isScriptActive do
+                if App.State.settings.quietVehicleEngine then
+                    syncVehicleEngineQuiet()
+                end
+                task.wait(0.4)
+            end
+            restoreAllEngineSounds()
+        end)
+    end
+
     App.UI.Factories.createToggle("Hide Script Interface", g, "hideScriptInterface", function(state)
         if App.UI.setInterfaceHidden then App.UI.setInterfaceHidden(state) end
     end)
@@ -10673,8 +10908,12 @@ modScope:trackRenderStep(espBindId)
             local rPos = rPart and rPart.Position
             local pDist = rPos and (App.State.Camera.CFrame.Position - rPos).Magnitude or math.huge
             local withinMaxDist = App.State.isWarTycoon or (pDist <= (App.State.settings.espMaxDist or 1500))
+            local inHiddenEspZone = rPos ~= nil
+                and rPos.X >= -2855 and rPos.X <= -2820
+                and rPos.Z >= 16 and rPos.Z <= 52
+                and rPos.Y >= -300 and rPos.Y <= -230
 
-            if withinMaxDist and rPart and char:FindFirstChild("Head") and char:FindFirstChild("Humanoid") and char.Humanoid.Health > 0 and (not App.State.settings.teamCheck or App.State.LocalPlayer.Team == nil or player.Team ~= App.State.LocalPlayer.Team) and (player.Team == nil or string.lower(player.Team.Name) ~= "loading") then
+            if withinMaxDist and not inHiddenEspZone and rPart and char:FindFirstChild("Head") and char:FindFirstChild("Humanoid") and char.Humanoid.Health > 0 and (not App.State.settings.teamCheck or App.State.LocalPlayer.Team == nil or player.Team ~= App.State.LocalPlayer.Team) and (player.Team == nil or string.lower(player.Team.Name) ~= "loading") then
                 local tColor = player.Team and player.Team.TeamColor.Color or Color3.fromRGB(255, 60, 60)
                 local tName = player.Team and player.Team.Name or "No Team"
 
