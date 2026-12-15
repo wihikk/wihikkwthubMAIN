@@ -397,6 +397,7 @@ local WORKER_SPECS = {
     ["autofarm#2"] = { keys = { "autoCrates" }, onStop = function() if App.Features and App.Features.farmRestore and App.Features.farmRestore.crates then pcall(App.Features.farmRestore.crates) end end },
     ["autofarm#3"] = { keys = { "autoOil" }, onStop = function() if App.Features and App.Features.farmRestore and App.Features.farmRestore.oil then pcall(App.Features.farmRestore.oil) end end },
     ["autofarm#4"] = { keys = { "autoAirdrop" }, onStop = function() if App.Features and App.Features.farmRestore and App.Features.farmRestore.airdrop then pcall(App.Features.farmRestore.airdrop) end end },
+    ["autofarm#5"] = { keys = { "autoDrones" }, onStop = function() if App.Features and App.Features.farmRestore and App.Features.farmRestore.drones then pcall(App.Features.farmRestore.drones) end end },
     ["rage#1"] = { keys = { "rageNoRecoil", "rageNoSpread" }, onStop = function() if App.Features and App.Features.restoreAllWeaponSnapshots then pcall(App.Features.restoreAllWeaponSnapshots) end end },
     ["rage#2"] = { keys = { "rageGunKillAura" }, onStop = function() if App.State and App.State.settings then App.State.settings.rageGunKillAura = false end end },
     ["rage#3"] = { keys = { "rageInstantReload" }, onStop = function() if App.Features and App.Features.restoreInstantReload then pcall(App.Features.restoreInstantReload) end end },
@@ -1049,7 +1050,7 @@ App.State.settings = {
     ugvEsp = App.State.isWarTycoon, droneEsp = App.State.isWarTycoon, showTeamVehicles = false,
     teamCheck = true, noclip = false, fly = false, flySpeed = 250,
     infiniteJump = false, customWalkspeed = false, walkspeedValue = 100, freeCam = false, freeCamSpeed = 100, customFovToggle = false, customFovValue = 70, disableGunZoom = false, disableVehicleZoom = false, hideScriptInterface = false,
-    autoAirdrop = false, airdropTypes = { medal = true, research = true, money = true, oil = true }, autoCrates = false, autoOil = false, autoBuild = false,
+    autoAirdrop = false, airdropTypes = { medal = true, research = true, money = true, oil = true }, autoCrates = false, autoOil = false, autoDrones = false, autoBuild = false,
     noExplosions = false, antiAfk = false, autoExecute = false, quietVehicleEngine = true,
     binds = { aimbot = nil, fly = nil, noclip = nil, clickTp = nil, customTp = nil, freeCam = nil, collectCash = nil },
     whitelist = {},
@@ -1167,6 +1168,8 @@ end
 
     App.State.baseSpawnCFrame = nil
     App.State.baseSpawnCapturedExact = false
+    App.State.baseSpawnCapturedFromResetOrTeleport = false
+    App.State.droneWarningAck = (sharedEnv and sharedEnv.__PS_DroneWarningAck == true) or false
     App.State.customSpawnCFrame = nil
     App.State.wasNoclip = false
     App.State.wasFlying = false
@@ -1254,6 +1257,32 @@ App.State.findTycoonSpawnPart = function(tycoonModel)
     local ess = tycoonModel:FindFirstChild("Essentials")
     local vis = ess and ess:FindFirstChild("Spawn Visualizer")
     if vis and vis:IsA("BasePart") then return vis end
+    local sp = tycoonModel:FindFirstChildWhichIsA("SpawnLocation", true)
+    if sp and sp:IsA("BasePart") then return sp end
+    return nil
+end
+
+App.State.getBaseSpawnCFrame = function()
+    if App.State.baseSpawnCapturedExact and App.State.baseSpawnCFrame then
+        return App.State.baseSpawnCFrame
+    end
+    local team = App.State.LocalPlayer and App.State.LocalPlayer.Team
+    if not team or string.lower(team.Name) == "loading" then return nil end
+    local t = workspace:FindFirstChild("Tycoon")
+    t = t and t:FindFirstChild("Tycoons")
+    local tycoon = t and t:FindFirstChild(team.Name)
+    if not tycoon then return nil end
+    local vis = App.State.findTycoonSpawnPart(tycoon)
+    if vis then
+        local cf = vis.CFrame + Vector3.new(0, 3, 0)
+        App.State.baseSpawnCFrame = cf
+        App.State.baseSpawnCapturedExact = true
+        return cf
+    end
+    local okPivot, pivot = pcall(function() return tycoon:GetPivot() end)
+    if okPivot and pivot then
+        return pivot + Vector3.new(0, 6, 0)
+    end
     return nil
 end
 
@@ -1271,12 +1300,33 @@ task.spawn(function()
         return t and t:FindFirstChild(team.Name)
     end
 
-    local function setExactSpawn(cf)
+    local function setExactSpawn(cf, fromResetOrTeleport)
         if not cf then return end
         App.State.baseSpawnCFrame = cf
         App.State.baseSpawnCapturedExact = true
+        if fromResetOrTeleport then
+            App.State.baseSpawnCapturedFromResetOrTeleport = true
+        end
         if App.UI.sendBindNotification and not foundNotifSent then
             App.UI.sendBindNotification("spawn was found!")
+            foundNotifSent = true
+        end
+    end
+
+    if sharedEnv and type(sharedEnv.__PS_SavedBaseSpawn) == "table" then
+        local savedSpawn = sharedEnv.__PS_SavedBaseSpawn
+        sharedEnv.__PS_SavedBaseSpawn = nil
+        local curTeam = App.State.LocalPlayer and App.State.LocalPlayer.Team
+        local curTeamName = curTeam and curTeam.Name or nil
+        if savedSpawn.cframe
+            and savedSpawn.placeId == game.PlaceId
+            and savedSpawn.jobId == game.JobId
+            and savedSpawn.teamName == curTeamName
+            and curTeamName ~= nil
+            and string.lower(curTeamName) ~= "loading" then
+            App.State.baseSpawnCFrame = savedSpawn.cframe
+            App.State.baseSpawnCapturedExact = true
+            App.State.baseSpawnCapturedFromResetOrTeleport = true
             foundNotifSent = true
         end
     end
@@ -1293,17 +1343,24 @@ task.spawn(function()
         if tycoon then
             local okPivot, pivot = pcall(function() return tycoon:GetPivot() end)
             if okPivot and pivot and (hrp.Position - pivot.Position).Magnitude < 750 then
-                setExactSpawn(hrp.CFrame)
+                setExactSpawn(hrp.CFrame, true)
                 return
             end
         else
-            setExactSpawn(hrp.CFrame)
+            setExactSpawn(hrp.CFrame, true)
         end
     end
 
     table.insert(App.State.scriptConnections, App.State.LocalPlayer.CharacterAdded:Connect(function(char)
         task.spawn(tryCaptureCharacterSpawn, char)
     end))
+
+    do
+        local vis = App.State.findTycoonSpawnPart(getMyTycoon())
+        if vis then
+            setExactSpawn(vis.CFrame + Vector3.new(0, 3, 0))
+        end
+    end
 
     while App.State.isScriptActive and not App.State.baseSpawnCapturedExact do
         local team = App.State.LocalPlayer.Team
@@ -1316,7 +1373,7 @@ task.spawn(function()
         elseif sawLoadingState and hrp and preTeamPos and (hrp.Position - preTeamPos).Magnitude > 60 then
             task.wait(0.25)
             if hrp and hrp.Parent then
-                setExactSpawn(hrp.CFrame)
+                setExactSpawn(hrp.CFrame, true)
                 break
             end
         end
@@ -1991,16 +2048,16 @@ task.delay(0.5, function()
     App.UI.sendBindNotification("User device: " .. devCheckName, nil, 7.5)
     App.UI.sendBindNotification("User executor: " .. App.State.execState.name, nil, 7.5)
     if not App.State.isWarTycoon then
-        App.UI.sendBindNotification("Universal mode active", nil, 6)
+        App.UI.sendBindNotification("Universal mode active", nil, 7.5)
     end
 
     if App.State.execState.isUltraWeak then
-        App.UI.sendBindNotification("Simple mode enabled (Rage disabled)", nil, 6)
+        App.UI.sendBindNotification("Simple mode enabled (Rage disabled)", nil, 7.5)
     elseif App.State.execState.isPromptWeak then
         if App.State.execState.savedChoice == nil then
             App.UI.sendSimpleModePrompt()
         elseif App.State.execState.savedChoice == "yes" then
-            App.UI.sendBindNotification("Simple mode enabled (remembered)", nil, 5)
+            App.UI.sendBindNotification("Simple mode enabled (remembered)", nil, 7.5)
         end
     end
 
@@ -3101,6 +3158,114 @@ end
 
 
 -- === DEDUPLICATED UI FACTORIES ===
+
+App.UI.showDroneWarningModal = function()
+    if App.State.droneWarningAck then return end
+    if App.State.droneWarningOpen then return end
+    local parent = App.UI.ScreenGui
+    if not parent then
+        App.State.droneWarningAck = true
+        return
+    end
+    App.State.droneWarningOpen = true
+
+    local modal = Instance.new("Frame", parent)
+    modal.Name = "DroneWarningModal"
+    modal.Size = UDim2.new(1, 0, 1, 0)
+    modal.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    modal.BackgroundTransparency = 0.65
+    modal.ZIndex = 90
+    modal.Active = true
+
+    local win = Instance.new("Frame", modal)
+    win.Size = UDim2.new(0, 0, 0, 0)
+    win.AnchorPoint = Vector2.new(0.5, 0.5)
+    win.Position = UDim2.new(0.5, 0, 0.5, 0)
+    win.BackgroundColor3 = App.UI.Theme.PanelBG
+    win.ClipsDescendants = true
+    win.ZIndex = 91
+    Instance.new("UICorner", win).CornerRadius = UDim.new(0, 8)
+    local winStroke = Instance.new("UIStroke", win)
+    winStroke.Color = App.UI.Theme.Accent
+    winStroke.Thickness = 1.5
+
+    local titleLbl = Instance.new("TextLabel", win)
+    titleLbl.Size = UDim2.new(1, -24, 0, 22)
+    titleLbl.Position = UDim2.new(0, 12, 0, 10)
+    titleLbl.BackgroundTransparency = 1
+    titleLbl.Text = "Warning"
+    titleLbl.TextColor3 = App.UI.Theme.Accent
+    titleLbl.Font = Enum.Font.GothamBold
+    titleLbl.TextSize = 14
+    titleLbl.ZIndex = 92
+
+    local msgLbl = Instance.new("TextLabel", win)
+    msgLbl.Size = UDim2.new(1, -24, 1, -80)
+    msgLbl.Position = UDim2.new(0, 12, 0, 34)
+    msgLbl.BackgroundTransparency = 1
+    msgLbl.Text = "Do not turn them in immediately, otherwise you will be kicked."
+    msgLbl.TextColor3 = App.UI.Theme.TextMain
+    msgLbl.TextWrapped = true
+    msgLbl.Font = Enum.Font.GothamMedium
+    msgLbl.TextSize = 13
+    msgLbl.ZIndex = 92
+
+    local okBtn = Instance.new("TextButton", win)
+    okBtn.Size = UDim2.new(0, 120, 0, 28)
+    okBtn.AnchorPoint = Vector2.new(0.5, 1)
+    okBtn.Position = UDim2.new(0.5, 0, 1, -12)
+    okBtn.BackgroundColor3 = App.UI.Theme.OffColor
+    okBtn.AutoButtonColor = false
+    okBtn.Active = false
+    okBtn.Text = "idgaf (3)"
+    okBtn.TextColor3 = App.UI.Theme.TextSub
+    okBtn.Font = Enum.Font.GothamBold
+    okBtn.TextSize = 12
+    okBtn.ZIndex = 92
+    Instance.new("UICorner", okBtn).CornerRadius = UDim.new(0, 4)
+    local okStroke = Instance.new("UIStroke", okBtn)
+    okStroke.Color = App.UI.Theme.Border
+    okStroke.Thickness = 1
+
+    local twOpen = App.Services.TweenService:Create(win, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+        Size = UDim2.new(0, 300, 0, 140)
+    })
+    table.insert(App.State.activeTweens, twOpen)
+    twOpen:Play()
+
+    local ready = false
+    task.spawn(function()
+        for sec = 3, 1, -1 do
+            if not App.State.isScriptActive or not modal.Parent then return end
+            okBtn.Text = "idgaf (" .. tostring(sec) .. ")"
+            task.wait(1)
+        end
+        if not App.State.isScriptActive or not modal.Parent then return end
+        ready = true
+        okBtn.Active = true
+        okBtn.Text = "idgaf"
+        okBtn.BackgroundColor3 = App.UI.Theme.Accent
+        okBtn.TextColor3 = Color3.fromRGB(0, 0, 0)
+        okStroke.Color = App.UI.Theme.Accent
+    end)
+
+    okBtn.MouseButton1Click:Connect(function()
+        if not ready then return end
+        ready = false
+        okBtn.Active = false
+        App.State.droneWarningAck = true
+        if sharedEnv then sharedEnv.__PS_DroneWarningAck = true end
+        local twClose = App.Services.TweenService:Create(win, TweenInfo.new(0.22, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {
+            Size = UDim2.new(0, 0, 0, 0)
+        })
+        table.insert(App.State.activeTweens, twClose)
+        twClose:Play()
+        twClose.Completed:Connect(function()
+            App.State.droneWarningOpen = false
+            if modal and modal.Parent then modal:Destroy() end
+        end)
+    end)
+end
 
 function App.UI.Factories.createInfoModal(opts)
     local parent = opts.parent or App.UI.ScreenGui
@@ -4319,7 +4484,7 @@ App.State.execState.activateSimple = function()
             Position = UDim2.new(0, visIdx * (65 + 12), 0, 0)
         }):Play()
     end
-    App.UI.sendBindNotification("Simple mode enabled (Rage disabled)", nil, 5)
+    App.UI.sendBindNotification("Simple mode enabled (Rage disabled)", nil, 7.5)
 end
 App.UI.Factories.createTabButton("Player", App.UI.Pages.PagePlayer, false)
 App.UI.Factories.createTabButton("Visuals", App.UI.Pages.PageVisuals, false)
@@ -6735,7 +6900,7 @@ do
         tracers = "boolean", espMaxDist = { type = "number", min = 100, max = 5000 },
         vehicleEsp = "boolean", submarineEsp = "boolean", uavEsp = "boolean",
         ugvEsp = "boolean", droneEsp = "boolean", showTeamVehicles = "boolean",
-        autoBuild = "boolean", autoCrates = "boolean", autoOil = "boolean", autoAirdrop = "boolean",
+        autoBuild = "boolean", autoCrates = "boolean", autoOil = "boolean", autoAirdrop = "boolean", autoDrones = "boolean",
         airdropTypes = "table",
         hitSound = { type = "string", allowed = ALLOWED_HIT_SOUNDS },
         hitSoundVolume = { type = "number", min = 0, max = 10 },
@@ -8869,15 +9034,12 @@ do
             function()
                 local hrp = App.State.LocalPlayer.Character and App.State.LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
                 if not hrp then return end
-                if App.State.baseSpawnCapturedExact and App.State.baseSpawnCFrame then
-                    hrp.CFrame = App.State.baseSpawnCFrame
-                else
-                    local cashCF = App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame()
-                    if cashCF then
-                        hrp.CFrame = cashCF
-                    elseif App.UI.sendBindNotification then
-                        App.UI.sendBindNotification("Spawn not found yet (respawn once to capture)")
-                    end
+                local spawnCF = App.State.getBaseSpawnCFrame and App.State.getBaseSpawnCFrame()
+                if spawnCF then
+                    hrp.CFrame = spawnCF
+                    hrp.AssemblyLinearVelocity = Vector3.zero
+                elseif App.UI.sendBindNotification then
+                    App.UI.sendBindNotification("Spawn not found yet (respawn once to capture)")
                 end
             end,
             function() 
@@ -9367,6 +9529,7 @@ App.UI.Factories.createInfoModal({
     width = 260,
     height = 140
 })
+App.UI.Factories.createToggle("Auto Drones", AutoFarmGroup, "autoDrones")
 
 local function collectCash()
     if App.State.LocalPlayer.Team and string.lower(App.State.LocalPlayer.Team.Name) == "loading" then return false end
@@ -10187,6 +10350,15 @@ App.Features.stopFreecam = function()
         end
         if App.State.Camera then
             App.State.Camera.CameraType = (saved.cameraType == Enum.CameraType.Scriptable) and Enum.CameraType.Custom or saved.cameraType
+            if saved.cameraSubject ~= nil then
+                pcall(function() App.State.Camera.CameraSubject = saved.cameraSubject end)
+            elseif App.State.LocalPlayer and App.State.LocalPlayer.Character then
+                local hum = App.State.LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+                if hum then pcall(function() App.State.Camera.CameraSubject = hum end) end
+            end
+            if saved.cameraFocus then
+                pcall(function() App.State.Camera.Focus = saved.cameraFocus end)
+            end
         end
         if saved.mouseBehavior == Enum.MouseBehavior.LockCurrentPosition then
             App.Services.UserInputService.MouseBehavior = Enum.MouseBehavior.Default
@@ -10427,6 +10599,8 @@ do
             App.State.freecamSaved = {
                 anchored = {},
                 cameraType = App.State.Camera.CameraType,
+                cameraSubject = App.State.Camera.CameraSubject,
+                cameraFocus = App.State.Camera.Focus,
                 mouseBehavior = App.Services.UserInputService.MouseBehavior,
                 replicationFocus = App.State.LocalPlayer.ReplicationFocus,
             }
@@ -10453,13 +10627,58 @@ do
                 App.State.freecamFocusPart.Anchored = true
                 App.State.freecamFocusPart.Parent = workspace
             end
+            App.State.freecamFocusPart.CFrame = CFrame.new(App.State.freecamPos)
+            pcall(function() App.State.Camera.CameraSubject = App.State.freecamFocusPart end)
             pcall(function() App.State.LocalPlayer.ReplicationFocus = App.State.freecamFocusPart end)
+            pcall(function() App.State.Camera.Focus = CFrame.new(App.State.freecamPos + cf.LookVector * 12) end)
             modScope:trackTask(task.spawn(function()
-                while App.State.freecamActive and App.State.settings.freeCam and isCurrentGen() do
-                    if App.State.freecamPos then
-                        pcall(function() App.State.LocalPlayer:RequestStreamAroundAsync(App.State.freecamPos) end)
+                local lastStreamPos = nil
+                local lastLook = nil
+                local lastStreamTime = 0
+                local activeCalls = {}
+                local function requestStream(pos)
+                    local now = tick()
+                    for i = #activeCalls, 1, -1 do
+                        if (now - activeCalls[i]) > 2.5 then
+                            table.remove(activeCalls, i)
+                        end
                     end
-                    task.wait(0.5)
+                    if #activeCalls >= 12 then return end
+                    local token = now
+                    table.insert(activeCalls, token)
+                    task.spawn(function()
+                        pcall(function() App.State.LocalPlayer:RequestStreamAroundAsync(pos) end)
+                        for i = #activeCalls, 1, -1 do
+                            if activeCalls[i] == token then
+                                table.remove(activeCalls, i)
+                                break
+                            end
+                        end
+                    end)
+                end
+                while App.State.freecamActive and App.State.settings.freeCam and isCurrentGen() do
+                    local pos = App.State.freecamPos
+                    local cam = App.State.Camera
+                    if pos and cam then
+                        local now = tick()
+                        local look = cam.CFrame.LookVector
+                        local right = cam.CFrame.RightVector
+                        local movedDist = lastStreamPos and (pos - lastStreamPos).Magnitude or math.huge
+                        local turned = lastLook and (look:Dot(lastLook) < 0.92) or true
+                        if movedDist >= 45 or turned or (now - lastStreamTime) >= 0.6 then
+                            lastStreamPos = pos
+                            lastLook = look
+                            lastStreamTime = now
+                            local speedScale = math.clamp((App.State.currentFreecamSpeed or 100) / 120, 1, 2.2)
+                            requestStream(pos)
+                            requestStream(pos + look * (160 * speedScale))
+                            requestStream(pos + look * (340 * speedScale))
+                            requestStream(pos + look * (520 * speedScale))
+                            requestStream(pos + look * (200 * speedScale) + right * 180)
+                            requestStream(pos + look * (200 * speedScale) - right * 180)
+                        end
+                    end
+                    task.wait(0.15)
                 end
             end))
         elseif not App.State.settings.freeCam and App.State.freecamActive then
@@ -10490,7 +10709,9 @@ do
             App.State.currentFreecamSpeed = App.State.currentFreecamSpeed + (targetSpeed - App.State.currentFreecamSpeed) * (1 - 0.85 ^ (stepDt * 60))
 
             App.State.freecamPos = App.State.freecamPos + move * (App.State.currentFreecamSpeed * stepDt)
-            App.State.Camera.CFrame = CFrame.new(App.State.freecamPos) * rot
+            local camCF = CFrame.new(App.State.freecamPos) * rot
+            App.State.Camera.CFrame = camCF
+            pcall(function() App.State.Camera.Focus = CFrame.new(App.State.freecamPos + rot.LookVector * 12) end)
             if App.State.freecamFocusPart then App.State.freecamFocusPart.CFrame = CFrame.new(App.State.freecamPos) end
         end
     end)
@@ -12325,6 +12546,235 @@ end))
             task.wait(0.2)
         end
     end))
+
+    local wasAutoDrones = false
+    local originalDronePos = nil
+    local hasMovedForDrone = false
+    App.Features.farmRestore.drones = function()
+        if App.State.autofarmOwner == "autoDrones" then App.State.autofarmOwner = nil end
+        if wasAutoDrones then
+            local char = App.State.LocalPlayer.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if hrp and originalDronePos then
+                hrp.CFrame = originalDronePos
+                hrp.AssemblyLinearVelocity = Vector3.zero
+            end
+            App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+        end
+        wasAutoDrones = false
+        originalDronePos = nil
+        hasMovedForDrone = false
+    end
+
+    local ignoredDrones = setmetatable({}, {__mode = "k"})
+    local droneFails = setmetatable({}, {__mode = "k"})
+    local lastDrone = nil
+
+    modScope:trackTask(spawnSupervised("autofarm#5", function()
+        local function returnToOriginalDronePos(hrp)
+            if hrp and originalDronePos then
+                hrp.CFrame = originalDronePos
+                hrp.AssemblyLinearVelocity = Vector3.zero
+            end
+            hasMovedForDrone = false
+            if App.State.autofarmOwner == "autoDrones" then App.State.autofarmOwner = nil end
+        end
+
+        local function isDroneUnderground(droneObj, mainPart, collectiblesFolder, char)
+            if not mainPart or not mainPart.Parent then return true end
+            local centerPos = mainPart.Position
+            local topY = mainPart.Position.Y + (mainPart.Size.Y * 0.5)
+            if droneObj and droneObj:IsA("Model") then
+                local okBB, cf, sz = pcall(function() return droneObj:GetBoundingBox() end)
+                if okBB and cf and sz then
+                    centerPos = cf.Position
+                    topY = cf.Position.Y + (sz.Y * 0.5)
+                end
+            end
+
+            local rcParams = RaycastParams.new()
+            rcParams.FilterType = Enum.RaycastFilterType.Exclude
+            local excludeList = {}
+            if collectiblesFolder then table.insert(excludeList, collectiblesFolder) end
+            if char then table.insert(excludeList, char) end
+            rcParams.FilterDescendantsInstances = excludeList
+            rcParams.IgnoreWater = true
+
+            -- Raycast from just above the drone (12 studs) so high roofs/trees don't give false positives
+            local origin = centerPos + Vector3.new(0, 12, 0)
+            local hit = workspace:Raycast(origin, Vector3.new(0, -30, 0), rcParams)
+            if hit and (hit.Instance == workspace.Terrain or hit.Instance.CanCollide) then
+                if centerPos.Y < hit.Position.Y and topY <= (hit.Position.Y + 0.15) then
+                    return true
+                end
+            end
+            return false
+        end
+
+        while isCurrentGen() do
+            if App.State.isFinishingCollectible
+                or App.State.activeCollectibleOwner ~= nil
+                or (App.State.autofarmOwner ~= nil and App.State.autofarmOwner ~= "autoDrones") then
+                task.wait(0.1)
+                continue
+            end
+            if App.State.settings.autoDrones and not App.State.droneWarningAck then
+                if App.UI.showDroneWarningModal and not App.State.droneWarningOpen then
+                    task.spawn(App.UI.showDroneWarningModal)
+                end
+                task.wait(0.15)
+                continue
+            end
+            if App.State.settings.autoDrones and (App.State.LocalPlayer.Team == nil or string.lower(App.State.LocalPlayer.Team.Name) ~= "loading") then
+                local char = App.State.LocalPlayer.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                local hum = char and char:FindFirstChild("Humanoid")
+
+                if hrp and hum and hum.Health > 0 then
+                    if not wasAutoDrones then
+                        originalDronePos = hrp.CFrame
+                        wasAutoDrones = true
+                    end
+
+                    local targetObj = nil
+                    local mainPartForTarget = nil
+                    local gs = workspace:FindFirstChild("Game Systems")
+                    local collectibles = gs and gs:FindFirstChild("Collectibles Workspace")
+                    local droneFolder = collectibles and collectibles:FindFirstChild("Drone")
+                    local skippedNearbyDrone = false
+
+                    if droneFolder then
+                        local bestDist = math.huge
+                        for _, obj in ipairs(droneFolder:GetChildren()) do
+                            if obj:IsA("Model") or obj:IsA("BasePart") then
+                                if ignoredDrones[obj] and (tick() - ignoredDrones[obj] < 300) then
+                                    continue
+                                end
+                                local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
+                                local mPart = obj:IsA("BasePart") and obj or (obj:FindFirstChild("MainPart") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true))
+                                if mPart and prompt and prompt.Enabled then
+                                    if isDroneUnderground(obj, mPart, collectibles, char) then
+                                        continue
+                                    end
+                                    if isPlayerNearby(mPart.Position, 200, App.State.LocalPlayer, true, obj) then
+                                        skippedNearbyDrone = true
+                                    else
+                                        local dist = (mPart.Position - hrp.Position).Magnitude
+                                        if dist < bestDist then
+                                            bestDist = dist
+                                            targetObj = obj
+                                            mainPartForTarget = mPart
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+
+                    if not targetObj and skippedNearbyDrone then
+                        if hasMovedForDrone then
+                            returnToOriginalDronePos(hrp)
+                        end
+                        if App.UI.sendBindNotification then App.UI.sendBindNotification("Drone was skipped, other players was nearby") end
+                        task.wait(1)
+                        continue
+                    end
+
+                    if targetObj and mainPartForTarget then
+                        if not isPartStationary(mainPartForTarget) or not App.State.settings.autoDrones then
+                            task.wait(0.2)
+                            continue
+                        end
+
+                        App.State.autofarmOwner = "autoDrones"
+                        hasMovedForDrone = true
+
+                        hrp.CFrame = CFrame.new(mainPartForTarget.Position + Vector3.new(0, 3, 0))
+                        hrp.AssemblyLinearVelocity = Vector3.zero
+                        pcall(function()
+                            if App.State.LocalPlayer and App.State.LocalPlayer.RequestStreamAroundAsync then
+                                App.State.LocalPlayer:RequestStreamAroundAsync(mainPartForTarget.Position)
+                            end
+                        end)
+
+                        if isDroneUnderground(targetObj, mainPartForTarget, collectibles, char) then
+                            ignoredDrones[targetObj] = tick()
+                            returnToOriginalDronePos(hrp)
+                            task.wait(0.2)
+                            continue
+                        end
+
+                        local prompt = targetObj:FindFirstChildWhichIsA("ProximityPrompt", true)
+                        if prompt then
+                            local waitStart = tick()
+                            while not prompt.Enabled and tick() - waitStart < 5 and App.State.isScriptActive and isCurrentGen() do task.wait(0.05) end
+                            task.wait(0.45)
+
+                            local pickedUp = false
+                            if App.State.settings.autoDrones and isCurrentGen() and prompt.Parent and prompt.Enabled then
+                                hrp.CFrame = CFrame.new(mainPartForTarget.Position + Vector3.new(0, 3, 0))
+                                hrp.AssemblyLinearVelocity = Vector3.zero
+                                App.Services.VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+                                pcall(function() prompt:InputHoldBegin() end)
+                                local holdTime = tick()
+                                while tick() - holdTime < 3.2 and App.State.settings.autoDrones and App.State.isScriptActive and isCurrentGen() do
+                                    if not targetObj:IsDescendantOf(workspace) or not prompt:IsDescendantOf(workspace) or not prompt.Enabled or isDroneUnderground(targetObj, mainPartForTarget, collectibles, char) then
+                                        pickedUp = true
+                                        break
+                                    end
+                                    if isPlayerNearby(mainPartForTarget.Position, 200, App.State.LocalPlayer, true, targetObj) then
+                                        break
+                                    end
+                                    task.wait(0.1)
+                                end
+                                pcall(function() prompt:InputHoldEnd() end)
+                                App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+
+                                if pickedUp then
+                                    task.wait(0.15)
+                                    droneFails[targetObj] = 0
+                                    lastDrone = nil
+                                else
+                                    if lastDrone == targetObj then
+                                        droneFails[targetObj] = (droneFails[targetObj] or 0) + 1
+                                        if droneFails[targetObj] >= 10 then
+                                            ignoredDrones[targetObj] = tick()
+                                            droneFails[targetObj] = 0
+                                            if App.UI.sendBindNotification then App.UI.sendBindNotification("Drone ignored for 5 mins (failed 10 times)") end
+                                        end
+                                    else
+                                        lastDrone = targetObj
+                                        droneFails[targetObj] = 1
+                                    end
+                                end
+                                returnToOriginalDronePos(hrp)
+                            else
+                                returnToOriginalDronePos(hrp)
+                            end
+                        else
+                            returnToOriginalDronePos(hrp)
+                        end
+                    elseif hasMovedForDrone then
+                        returnToOriginalDronePos(hrp)
+                    end
+                end
+            else
+                if wasAutoDrones then
+                    local char = App.State.LocalPlayer.Character
+                    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                    if hrp and originalDronePos then
+                        hrp.CFrame = originalDronePos
+                        hrp.AssemblyLinearVelocity = Vector3.zero
+                    end
+                end
+                wasAutoDrones = false
+                originalDronePos = nil
+                hasMovedForDrone = false
+                lastDrone = nil
+            end
+            task.wait(0.2)
+        end
+    end))
 end
 
 modScope:trackTask(task.spawn(function()
@@ -13369,6 +13819,20 @@ do
         end
         App.State.isLoaded = false
         App.State.isUnloading = true
+        if sharedEnv then
+            local closingForRelaunch = (lc and lc.latestSeq ~= mySeq)
+            if closingForRelaunch and App.State.baseSpawnCapturedFromResetOrTeleport and App.State.baseSpawnCFrame then
+                local curTeam = App.State.LocalPlayer and App.State.LocalPlayer.Team
+                sharedEnv.__PS_SavedBaseSpawn = {
+                    placeId = game.PlaceId,
+                    jobId = game.JobId,
+                    teamName = curTeam and curTeam.Name or nil,
+                    cframe = App.State.baseSpawnCFrame
+                }
+            else
+                sharedEnv.__PS_SavedBaseSpawn = nil
+            end
+        end
         if lc then
             lc.unloading = true
             lc.unloadingToken = myGenToken
@@ -13380,7 +13844,7 @@ do
             pcall(function() App.Services.RunService:UnbindFromRenderStep(App.Features.fovUpdateId) end)
         end
         -- Phase 1: Stop workers & autofarm immediately
-        for _, key in ipairs({ "autoBuild", "autoCrates", "autoOil", "autoAirdrop" }) do App.State.settings[key] = false end
+        for _, key in ipairs({ "autoBuild", "autoCrates", "autoOil", "autoAirdrop", "autoDrones" }) do App.State.settings[key] = false end
         App.State.isScriptActive = false
 
         local isCurrentVersion = checkOwnsGeneration()
