@@ -1,4 +1,4 @@
--- v1.9.9
+-- v1.9.9 main
 local App = {
     Services = {},
     State = {
@@ -1041,12 +1041,12 @@ end
 -- === MODULE: core/state.lua ===
 do
 App.State.settings = {
-    aimbot = false, aimbotTarget = "Head", wallCheck = false, noAimbotOnFriends = false, fovEnabled = true, fov = 120, smoothness = 0,
+    aimbot = false, wallCheck = false, noAimbotOnFriends = false, fovEnabled = true, fov = 120, smoothness = 0,
     predict = true, predictStrength = 5, autoPredict = false, autoPredictCalibration = 2750,
     shootWhileSprinting = false, hitboxExpander = false, hitboxSize = 5,
     esp = true, espBoxes = true, espHealth = true, espDist = true, espNames = true, espTeams = true, espTeamsWhite = true, weapon = true,
     tracers = false, chams = false, chamsPriority = "Character", espMaxDist = 1500, clickTp = false,
-    vehicleEsp = false, vehicleEspTypes = { tank = true, plane = true, helicopter = true, boat = true, vehicle = true, hovercraft = true }, submarineEsp = App.State.isWarTycoon, uavEsp = App.State.isWarTycoon,
+    vehicleEsp = false, submarineEsp = App.State.isWarTycoon, uavEsp = App.State.isWarTycoon,
     ugvEsp = App.State.isWarTycoon, droneEsp = App.State.isWarTycoon, showTeamVehicles = false,
     teamCheck = true, noclip = false, fly = false, flySpeed = 250,
     infiniteJump = false, customWalkspeed = false, walkspeedValue = 100, freeCam = false, freeCamSpeed = 100, customFovToggle = false, customFovValue = 70, disableGunZoom = false, disableVehicleZoom = false, hideScriptInterface = false,
@@ -1393,7 +1393,7 @@ do
 App.Drawing.safeRemove = function(obj)
     if not obj then return end
     pcall(function()
-        obj.InstantHide = true
+        obj.Visible = false
         if obj.Remove then obj:Remove() 
         elseif obj.Destroy then obj:Destroy() end
     end)
@@ -1687,13 +1687,6 @@ do
                         end
                     end
                 else
-                    if k == "Transparency" then
-                        for i = #animatedDrawings, 1, -1 do
-                            if animatedDrawings[i].obj == obj then
-                                table.remove(animatedDrawings, i)
-                            end
-                        end
-                    end
                     obj[k] = v
                 end
             end
@@ -1768,14 +1761,6 @@ App.Drawing.createCham = function(fillColor)
                 hl.FillColor = v
             elseif k == "OutlineColor" then
                 hl.OutlineColor = v
-            elseif k == "FillTransparency" then
-                if twConn then pcall(function() twConn:Disconnect() end); twConn = nil end
-                if activeTw then pcall(function() activeTw:Cancel() end); activeTw = nil end
-                hl.FillTransparency = v
-            elseif k == "OutlineTransparency" then
-                if twConn then pcall(function() twConn:Disconnect() end); twConn = nil end
-                if activeTw then pcall(function() activeTw:Cancel() end); activeTw = nil end
-                hl.OutlineTransparency = v
             end
         end
     })
@@ -2637,7 +2622,6 @@ pingTweenOut.Completed:Connect(function(state) if state == Enum.PlaybackState.Co
 plyTweenOut.Completed:Connect(function(state) if state == Enum.PlaybackState.Completed then plyTweenIn:Play() end end)
 
 table.insert(App.State.scriptConnections, App.Services.RunService.RenderStepped:Connect(function()
-    if not App.UI.Frame.Visible then return end
     framesCount = framesCount + 1
     local now = tick()
     if now - lastStatsUpdate >= (isMobile and 1.0 or 0.5) then
@@ -2690,125 +2674,21 @@ App.UI.Factories.createPage = function(name)
     Page.Size = UDim2.new(1, 0, 1, -185)
     Page.Position = UDim2.new(0, 0, 0, 85)
     Page.BackgroundTransparency = 1
-    Page.ClipsDescendants = true
     Page.Visible = false
-
-    local Scroll = Instance.new("ScrollingFrame", Page)
-    Scroll.Name = "Scroll"
-    Scroll.Size = UDim2.new(1, 0, 1, 0)
-    Scroll.Position = UDim2.new(0, 0, 0, 0)
-    Scroll.BackgroundTransparency = 1
-    Scroll.BorderSizePixel = 0
-    Scroll.ScrollBarThickness = 0
-    Scroll.ScrollBarImageTransparency = 1
-    Scroll.TopImage = ""
-    Scroll.MidImage = ""
-    Scroll.BottomImage = ""
-    Scroll.ScrollingDirection = Enum.ScrollingDirection.Y
-    Scroll.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
-    Scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-    Scroll.ClipsDescendants = true
-
-    local ScrollPad = Instance.new("UIPadding", Scroll)
-    ScrollPad.PaddingTop = UDim.new(0, 8)
-    ScrollPad.PaddingBottom = UDim.new(0, 14)
-
-    local Left = Instance.new("Frame", Scroll)
-    Left.Size = UDim2.new(0.5, -25, 0, 0)
-    Left.AutomaticSize = Enum.AutomaticSize.Y
+    local Left = Instance.new("Frame", Page)
+    Left.Size = UDim2.new(0.5, -25, 1, 0)
     Left.Position = UDim2.new(0, 20, 0, 0)
     Left.BackgroundTransparency = 1
     local LLayout = Instance.new("UIListLayout", Left)
     LLayout.SortOrder = Enum.SortOrder.LayoutOrder
     LLayout.Padding = UDim.new(0, 10)
-
-    local Right = Instance.new("Frame", Scroll)
-    Right.Size = UDim2.new(0.5, -25, 0, 0)
-    Right.AutomaticSize = Enum.AutomaticSize.Y
+    local Right = Instance.new("Frame", Page)
+    Right.Size = UDim2.new(0.5, -25, 1, 0)
     Right.Position = UDim2.new(0.5, 5, 0, 0)
     Right.BackgroundTransparency = 1
     local RLayout = Instance.new("UIListLayout", Right)
     RLayout.SortOrder = Enum.SortOrder.LayoutOrder
     RLayout.Padding = UDim.new(0, 10)
-
-    local fadeBaseTrans = App.UI.Theme.BackgroundTrans or 0.08
-    local TopFade = Instance.new("Frame", Page)
-    TopFade.Name = "TopFade"
-    TopFade.Size = UDim2.new(1, -24, 0, 32)
-    TopFade.Position = UDim2.new(0, 12, 0, 0)
-    TopFade.BackgroundColor3 = App.UI.Theme.Background
-    TopFade.BackgroundTransparency = 1
-    TopFade.BorderSizePixel = 0
-    TopFade.ZIndex = 10
-    TopFade.Active = false
-    TopFade.Visible = true
-    Instance.new("UICorner", TopFade).CornerRadius = UDim.new(0, 10)
-    local TopGrad = Instance.new("UIGradient", TopFade)
-    TopGrad.Rotation = 90
-    TopGrad.Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, fadeBaseTrans),
-        NumberSequenceKeypoint.new(0.25, math.min(1, fadeBaseTrans + 0.14)),
-        NumberSequenceKeypoint.new(0.55, 0.52),
-        NumberSequenceKeypoint.new(0.82, 0.85),
-        NumberSequenceKeypoint.new(1, 1)
-    })
-
-    local BottomFade = Instance.new("Frame", Page)
-    BottomFade.Name = "BottomFade"
-    BottomFade.Size = UDim2.new(1, -24, 0, 34)
-    BottomFade.Position = UDim2.new(0, 12, 1, -34)
-    BottomFade.BackgroundColor3 = App.UI.Theme.Background
-    BottomFade.BackgroundTransparency = 1
-    BottomFade.BorderSizePixel = 0
-    BottomFade.ZIndex = 10
-    BottomFade.Active = false
-    BottomFade.Visible = true
-    Instance.new("UICorner", BottomFade).CornerRadius = UDim.new(0, 10)
-    local BottomGrad = Instance.new("UIGradient", BottomFade)
-    BottomGrad.Rotation = 90
-    BottomGrad.Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 1),
-        NumberSequenceKeypoint.new(0.18, 0.85),
-        NumberSequenceKeypoint.new(0.45, 0.52),
-        NumberSequenceKeypoint.new(0.75, math.min(1, fadeBaseTrans + 0.14)),
-        NumberSequenceKeypoint.new(1, fadeBaseTrans)
-    })
-
-    local topFadeShown, bottomFadeShown = false, false
-    local topFadeTw, bottomFadeTw = nil, nil
-    local fadeTweenInfo = TweenInfo.new(0.22, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
-
-    local function setFadeState(fadeFrame, shown, currentTw)
-        if currentTw then pcall(function() currentTw:Cancel() end) end
-        local tw = App.Services.TweenService:Create(fadeFrame, fadeTweenInfo, {BackgroundTransparency = shown and 0 or 1})
-        tw:Play()
-        return tw
-    end
-
-    local function updateScrollAndFades()
-        local contentH = math.max(LLayout.AbsoluteContentSize.Y, RLayout.AbsoluteContentSize.Y)
-        Scroll.CanvasSize = UDim2.new(0, 0, 0, contentH + 22)
-        local maxScroll = math.max(0, Scroll.AbsoluteCanvasSize.Y - Scroll.AbsoluteWindowSize.Y)
-        local curY = Scroll.CanvasPosition.Y
-        local showTop = curY > 4
-        local showBottom = maxScroll > 4 and curY < (maxScroll - 4)
-        if showTop ~= topFadeShown then
-            topFadeShown = showTop
-            topFadeTw = setFadeState(TopFade, showTop, topFadeTw)
-        end
-        if showBottom ~= bottomFadeShown then
-            bottomFadeShown = showBottom
-            bottomFadeTw = setFadeState(BottomFade, showBottom, bottomFadeTw)
-        end
-    end
-
-    LLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(updateScrollAndFades)
-    RLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(updateScrollAndFades)
-    Scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(updateScrollAndFades)
-    Scroll:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(updateScrollAndFades)
-    Scroll:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(updateScrollAndFades)
-    task.defer(updateScrollAndFades)
-
     return Page, Left, Right
 end
 
@@ -4085,7 +3965,7 @@ do
 local guiVisible = false
 
 App.UI.Frame = Instance.new("Frame", App.UI.ScreenGui)
-App.UI.Frame.Position = App.State.execState.isMobile and UDim2.new(0.5, -(450 * App.State.execState.mobileScale) / 2, 0.5, -(380 * App.State.execState.mobileScale) / 2) or UDim2.new(0, 300, 0, 300)
+App.UI.Frame.Position = App.State.execState.isMobile and UDim2.new(0.5, -(450 * App.State.execState.mobileScale) / 2, 0.5, -(500 * App.State.execState.mobileScale) / 2) or UDim2.new(0, 300, 0, 300)
 App.UI.Frame.BackgroundColor3 = App.UI.Theme.Background
 App.UI.Frame.BackgroundTransparency = App.UI.Theme.BackgroundTrans
 App.UI.Frame.BorderSizePixel = 0
@@ -4276,11 +4156,11 @@ end
 guiVisible = true
 
 App.UI.Frame.Size = UDim2.new(0, App.State.execState.isMobile and 450 or 570, 0, 0)
-App.UI.Frame.Position = App.State.execState.isMobile and UDim2.new(0.5, -(450 * App.State.execState.mobileScale) / 2, 0.5, -(380 * App.State.execState.mobileScale) / 2) or UDim2.new(0, 300, 0, 300)
+App.UI.Frame.Position = App.State.execState.isMobile and UDim2.new(0.5, -(450 * App.State.execState.mobileScale) / 2, 0.5, -(500 * App.State.execState.mobileScale) / 2) or UDim2.new(0, 300, 0, 300)
 App.UI.Frame.Visible = true
 
 local frameW = App.State.execState.isMobile and 450 or 570
-local frameH = App.State.execState.isMobile and 400 or 550
+local frameH = App.State.execState.isMobile and 500 or 600
 
 local menuTw = App.Services.TweenService:Create(App.UI.Frame, TweenInfo.new(0.35, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Size = UDim2.new(0, frameW, 0, frameH)})
 table.insert(App.State.activeTweens, menuTw)
@@ -4297,7 +4177,7 @@ App.UI.ToggleMenu = function(forceState)
     if forceState ~= nil then guiVisible = forceState else guiVisible = not guiVisible end
     
     local frameW = App.State.execState.isMobile and 450 or 570
-    local frameH = App.State.execState.isMobile and 400 or 550
+    local frameH = App.State.execState.isMobile and 500 or 600
     local glow = App.UI.Frame:FindFirstChild("Glow") or (App.UI.Frame.Parent and App.UI.Frame.Parent:FindFirstChild("Glow"))
     
     local wlWindow = App.UI.ScreenGui:FindFirstChild("WhitelistMenu")
@@ -4579,15 +4459,6 @@ SearchBar.FocusLost:Connect(function(enterPressed)
                 local expandFn = App.State.shared and App.State.shared.searchExpanders and App.State.shared.searchExpanders[cur]
                 if type(expandFn) == "function" then expandFn() end
                 cur = cur.Parent
-            end
-            local sc = bestTab.page:FindFirstChild("Scroll")
-            if sc and sc:IsA("ScrollingFrame") then
-                task.defer(function()
-                    if not bestMatch or not bestMatch.Parent or not sc.Parent then return end
-                    local relY = bestMatch.AbsolutePosition.Y - sc.AbsolutePosition.Y + sc.CanvasPosition.Y
-                    local targetY = math.clamp(relY - (sc.AbsoluteWindowSize.Y * 0.35), 0, math.max(0, sc.AbsoluteCanvasSize.Y - sc.AbsoluteWindowSize.Y))
-                    App.Services.TweenService:Create(sc, TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { CanvasPosition = Vector2.new(0, targetY) }):Play()
-                end)
             end
         end)
         task.spawn(function()
@@ -6121,16 +5992,9 @@ do
     local function isGameHitSound(snd)
         if not snd or not snd:IsA("Sound") then return false end
         local lowerName = string.lower(snd.Name)
-        if string.find(lowerName, "customhitsound", 1, true) ~= nil then return false end
         local compactName = string.gsub(lowerName, "[%s_%-]", "")
-        if string.find(compactName, "hitmarker", 1, true) ~= nil then
-            return true
-        end
-        local parent = snd.Parent
-        if snd:IsDescendantOf(workspace) and parent and (parent:IsA("BasePart") or parent:IsA("Attachment")) then
-            return false
-        end
-        return lowerName == "hit"
+        return string.find(compactName, "hitmarker", 1, true) ~= nil
+            or lowerName == "hit"
             or string.match(lowerName, "^hit[%s_%-]") ~= nil
             or string.match(lowerName, "[%s_%-]hit$") ~= nil
             or string.find(lowerName, "marker", 1, true) ~= nil
@@ -6179,35 +6043,22 @@ do
         local player = App.State.LocalPlayer
         local character = player and player.Character
         local current = snd.Parent
-        if not current then return false end
-        -- Never learn 3D positional / world / weapon / character sounds (gunshots, impacts, explosions).
-        if snd:IsDescendantOf(workspace) or current:IsA("BasePart") or current:IsA("Attachment") then
-            return false
-        end
         while current and current ~= game do
+            -- Never learn sounds owned by a Tool or the local character: these are
+            -- overwhelmingly weapon, reload, movement, or character effects.
             if current:IsA("Tool") or (character and current == character) then
                 return false
             end
             current = current.Parent
         end
 
-        local playerGui = player and player:FindFirstChildOfClass("PlayerGui")
-        local playerScripts = player and player:FindFirstChild("PlayerScripts")
-        local soundService = game:FindService("SoundService")
-        local repStorage = game:FindService("ReplicatedStorage")
-        local inClientUiOrAudio = (playerGui and snd:IsDescendantOf(playerGui))
-            or (playerScripts and snd:IsDescendantOf(playerScripts))
-            or (soundService and snd:IsDescendantOf(soundService))
-            or (repStorage and snd:IsDescendantOf(repStorage))
-        if not inClientUiOrAudio then
-            return false
-        end
-
+        -- Hit markers can be parented under Workspace, SoundService, GUI, or
+        -- game-specific folders. Correlation with confirmed damage below is the
+        -- primary filter, not a hard-coded container whitelist.
         local lowerName = string.lower(tostring(snd.Name or ""))
         local excluded = {
-            "customhitsound", "gunshot", "gunfire", "fireweapon", "shoot", "shot",
-            "fire", "bullet", "whiz", "impact", "explosion", "boom", "casing", "shell",
-            "reload", "equip", "unequip", "footstep", "footsteps", "ricochet",
+            "customhitsound", "gunshot", "gunfire", "fireweapon", "shoot",
+            "reload", "equip", "unequip", "footstep", "footsteps",
             "engine", "ambient", "music", "ui_click", "buttonclick",
             "jump", "land", "walk", "sprint",
         }
@@ -6222,7 +6073,7 @@ do
         local learnedAny = false
         for i = #recentSoundPlays, 1, -1 do
             local entry = recentSoundPlays[i]
-            if now - entry.time > 0.18 then
+            if now - entry.time > 0.6 then
                 table.remove(recentSoundPlays, i)
             elseif entry.sound and entry.sound.Parent and entry.sound.SoundId == entry.soundId then
                 local snd = entry.sound
@@ -6240,24 +6091,14 @@ do
         end
         if learnedAny then
             task.spawn(function()
-                local lp = App.State.LocalPlayer
-                local containers = {
-                    lp and lp:FindFirstChildOfClass("PlayerGui"),
-                    lp and lp:FindFirstChild("PlayerScripts"),
-                    App.Services.SoundService,
-                    App.Services.ReplicatedStorage,
-                }
-                for _, container in ipairs(containers) do
-                    if container then
-                        for idx, candidate in ipairs(container:GetDescendants()) do
-                            if not App.State.isScriptActive or not isCurrentGen() then return end
-                            if candidate:IsA("Sound") and isLearnedHitSound(candidate) then
-                                syncSoundObjectMute(candidate)
-                            end
-                            if idx % 600 == 0 and App.Services and App.Services.RunService then
-                                pcall(function() App.Services.RunService.Heartbeat:Wait() end)
-                            end
-                        end
+                local descs = game:GetDescendants()
+                for idx, candidate in ipairs(descs) do
+                    if not App.State.isScriptActive or not isCurrentGen() then return end
+                    if candidate:IsA("Sound") and isLearnedHitSound(candidate) then
+                        syncSoundObjectMute(candidate)
+                    end
+                    if idx % 1200 == 0 and App.Services and App.Services.RunService then
+                        pcall(function() App.Services.RunService.Heartbeat:Wait() end)
                     end
                 end
             end)
@@ -6278,55 +6119,29 @@ do
 
     local lastGameHitMarkerTime = 0
 
-    App.Features.recordRecentHitSoundCandidate = function(snd)
-        if not snd or not snd:IsA("Sound") then return end
-        local soundId = snd.SoundId
-        if soundId and soundId ~= "" and isRelevantHitSoundCandidate(snd) then
-            table.insert(recentSoundPlays, {sound = snd, soundId = soundId, time = tick()})
-            while #recentSoundPlays > MAX_RECENT_SOUND_PLAYS do
-                table.remove(recentSoundPlays, 1)
-            end
-        end
-    end
-
-    local playHitSound
-    local function isConfirmedLocalMarkerSound(snd)
-        if not snd or not snd:IsA("Sound") then return false end
-        local rep = App.Services.ReplicatedStorage
-        if (rep and snd:IsDescendantOf(rep)) or snd:IsDescendantOf(workspace) then return false end
-        if isLearnedHitSound(snd) then return true end
-        local lowerN = string.lower(tostring(snd.Name or ""))
-        local compactN = string.gsub(lowerN, "[%s_%-]", "")
-        if string.find(compactN, "hitmarker", 1, true) ~= nil then return true end
-        return lowerN == "hit" or string.match(lowerN, "^hit[%s_%-]") ~= nil or string.match(lowerN, "[%s_%-]hit$") ~= nil
-    end
-
     local function watchGameSound(snd)
         if not snd or not snd:IsA("Sound") or hookedHitSounds[snd] then return end
-        if snd:IsDescendantOf(workspace) then return end
-        local lowerN = string.lower(tostring(snd.Name or ""))
-        if string.find(lowerN, "customhitsound", 1, true) ~= nil then return end
         hookedHitSounds[snd] = true
         syncSoundObjectMute(snd)
         table.insert(App.State.scriptConnections, snd.Played:Connect(function()
             if App.State.settings.hitSound == "none" then return end
             if isGameHitSound(snd) or isLearnedHitSound(snd) then
-                if isConfirmedLocalMarkerSound(snd) then
-                    lastGameHitMarkerTime = tick()
-                end
+                lastGameHitMarkerTime = tick()
                 syncSoundObjectMute(snd)
                 return
             end
-            if App.Features.recordRecentHitSoundCandidate then
-                App.Features.recordRecentHitSoundCandidate(snd)
+            local soundId = snd.SoundId
+            if soundId and soundId ~= "" and isRelevantHitSoundCandidate(snd) then
+                table.insert(recentSoundPlays, {sound = snd, soundId = soundId, time = tick()})
+                while #recentSoundPlays > MAX_RECENT_SOUND_PLAYS do
+                    table.remove(recentSoundPlays, 1)
+                end
             end
         end))
         table.insert(App.State.scriptConnections, snd:GetPropertyChangedSignal("Playing"):Connect(function()
             if snd.Playing and App.State.settings.hitSound ~= "none" then
                 if isGameHitSound(snd) or isLearnedHitSound(snd) then
-                    if isConfirmedLocalMarkerSound(snd) then
-                        lastGameHitMarkerTime = tick()
-                    end
+                    lastGameHitMarkerTime = tick()
                     syncSoundObjectMute(snd)
                 end
             end
@@ -6356,48 +6171,34 @@ do
         end))
     end
 
-    local function getAudioContainers()
-        local list = {}
-        local lp = App.State.LocalPlayer
-        local pg = lp and lp:FindFirstChildOfClass("PlayerGui")
-        local ps = lp and lp:FindFirstChild("PlayerScripts")
-        if pg then table.insert(list, pg) end
-        if ps then table.insert(list, ps) end
-        if App.Services.SoundService then table.insert(list, App.Services.SoundService) end
-        if App.Services.ReplicatedStorage then table.insert(list, App.Services.ReplicatedStorage) end
-        return list
-    end
-
     local function applyHitSoundMuting()
         task.spawn(function()
             pcall(function()
-                for _, container in ipairs(getAudioContainers()) do
-                    for idx, candidate in ipairs(container:GetDescendants()) do
-                        if not App.State.isScriptActive or not isCurrentGen() then return end
-                        if candidate:IsA("Sound") then
-                            watchGameSound(candidate)
-                            syncSoundObjectMute(candidate)
-                        end
-                        if idx % 600 == 0 and App.Services and App.Services.RunService then
-                            pcall(function() App.Services.RunService.Heartbeat:Wait() end)
-                        end
+                local descs = game:GetDescendants()
+                for idx, candidate in ipairs(descs) do
+                    if not App.State.isScriptActive or not isCurrentGen() then return end
+                    if candidate:IsA("Sound") then
+                        watchGameSound(candidate)
+                        syncSoundObjectMute(candidate)
+                    end
+                    if idx % 1200 == 0 and App.Services and App.Services.RunService then
+                        pcall(function() App.Services.RunService.Heartbeat:Wait() end)
                     end
                 end
             end)
         end)
     end
 
+    -- Track sounds across the whole DataModel, not just PlayerGui.Sound.
     applyHitSoundMuting()
-    for _, container in ipairs(getAudioContainers()) do
-        table.insert(App.State.scriptConnections, container.DescendantAdded:Connect(function(child)
-            if child:IsA("Sound") then
-                watchGameSound(child)
-                syncSoundObjectMute(child)
-            elseif child:IsA("Folder") and child.Name == "Sound" then
-                hookSoundFolder(child)
-            end
-        end))
-    end
+    table.insert(App.State.scriptConnections, game.DescendantAdded:Connect(function(child)
+        if child:IsA("Sound") then
+            watchGameSound(child)
+            syncSoundObjectMute(child)
+        elseif child:IsA("Folder") and child.Name == "Sound" then
+            hookSoundFolder(child)
+        end
+    end))
 
     task.spawn(function()
         local pg = App.State.LocalPlayer:FindFirstChild("PlayerGui") or App.State.LocalPlayer:WaitForChild("PlayerGui", 5)
@@ -6436,49 +6237,6 @@ do
         {name = "Sheldon Bazinga", id = "rbxassetid://17640737174"},
         {name = "ah", id = "rbxassetid://17511127459"}
     }
-
-    -- Предзагруженные шаблоны: клон уже загруженного Sound играет мгновенно,
-    -- а новый Sound с SoundId каждый раз ждёт загрузки/декодирования (это и была задержка).
-    local hitSoundTemplates = {}
-    local function preloadHitSound(name)
-        local id
-        for _, v in ipairs(hitSoundsList) do
-            if v.name == name then id = v.id break end
-        end
-        if not id or id == "" or hitSoundTemplates[id] then return end
-        local tpl = Instance.new("Sound")
-        tpl.Name = "CustomHitSoundTemplate"
-        tpl.SoundId = id
-        tpl.Volume = 0
-        tpl.Parent = App.Services.SoundService
-        hitSoundTemplates[id] = tpl
-        task.spawn(function()
-            pcall(function() game:GetService("ContentProvider"):PreloadAsync({tpl}) end)
-        end)
-    end
-    task.spawn(function()
-        local batch = {}
-        for _, v in ipairs(hitSoundsList) do
-            if v.id ~= "" and not hitSoundTemplates[v.id] then
-                local tpl = Instance.new("Sound")
-                tpl.Name = "CustomHitSoundTemplate"
-                tpl.SoundId = v.id
-                tpl.Volume = 0
-                tpl.Parent = App.Services.SoundService
-                hitSoundTemplates[v.id] = tpl
-                table.insert(batch, tpl)
-            end
-        end
-        if #batch > 0 then
-            pcall(function() game:GetService("ContentProvider"):PreloadAsync(batch) end)
-        end
-    end)
-    App.Modules.registerCleanup("hit_sound_templates", function()
-        for id, tpl in pairs(hitSoundTemplates) do
-            pcall(function() tpl:Destroy() end)
-            hitSoundTemplates[id] = nil
-        end
-    end)
 
     local hsBtns = {}
     for i, soundData in ipairs(hitSoundsList) do
@@ -6524,7 +6282,6 @@ do
 
         Btn.MouseButton1Click:Connect(function()
             App.State.settings.hitSound = soundData.name
-            preloadHitSound(soundData.name)
             applyHitSoundMuting()
             for k, stroke in pairs(hsBtns) do
                 App.Services.TweenService:Create(stroke, TweenInfo.new(0.3), {Transparency = (k == App.State.settings.hitSound) and 0.2 or 1}):Play()
@@ -6543,7 +6300,6 @@ do
 
     App.State.uiUpdaters.hitSound = function(val)
         App.State.settings.hitSound = val
-        preloadHitSound(val)
         applyHitSoundMuting()
         for k, stroke in pairs(hsBtns) do
             if stroke then
@@ -6552,40 +6308,26 @@ do
         end
     end
 
-    local lastCustomHitPlayTime = 0
-    playHitSound = function()
-        if App.State.settings.hitSound == "none" then return end
-        local nowPlay = tick()
-        if nowPlay - lastCustomHitPlayTime < 0.035 then return end
-        local soundId = ""
-        for _, v in ipairs(hitSoundsList) do
-            if v.name == App.State.settings.hitSound then
-                soundId = v.id
-                break
+    local function playHitSound()
+        if App.State.settings.hitSound ~= "none" then
+            local soundId = ""
+            for _, v in ipairs(hitSoundsList) do
+                if v.name == App.State.settings.hitSound then
+                    soundId = v.id
+                    break
+                end
+            end
+            if soundId ~= "" then
+                local s = Instance.new("Sound")
+                s.Name = "CustomHitSoundPlay"
+                s.SoundId = soundId
+                s.Volume = App.State.settings.hitSoundVolume or 3
+                s.Parent = App.Services.SoundService
+                s:Play()
+                App.Services.Debris:AddItem(s, 1.5)
             end
         end
-        if soundId == "" then return end
-        lastCustomHitPlayTime = nowPlay
-        local tpl = hitSoundTemplates[soundId]
-        local s
-        if tpl then
-            s = tpl:Clone()
-        else
-            preloadHitSound(App.State.settings.hitSound)
-            s = Instance.new("Sound")
-            s.SoundId = soundId
-        end
-        s.Name = "CustomHitSoundPlay"
-        s.Volume = App.State.settings.hitSoundVolume or 3
-        s.Parent = App.Services.SoundService
-        s:Play()
-        s.Ended:Once(function()
-            if s and s.Parent then pcall(function() s:Destroy() end) end
-        end)
-        App.Services.Debris:AddItem(s, 5)
     end
-
-    preloadHitSound(App.State.settings.hitSound)
 
     local lastClickTime = 0
     table.insert(App.State.scriptConnections, App.Services.UserInputService.InputBegan:Connect(function(input, gpe)
@@ -6594,7 +6336,7 @@ do
         end
     end))
 
-    local tagNames = { "creator", "Creator", "Attacker", "attacker", "LastDamager", "lastDamager", "Damager", "damager", "LastAttacker", "lastAttacker", "DamageBy", "damageBy", "Shooter", "shooter", "LastHitBy", "Killer", "killer" }
+    local tagNames = { "creator", "Creator", "Attacker", "attacker", "LastDamager", "lastDamager", "LastHitBy", "Killer", "killer" }
     local function isLocalPlayerAttacker(hum, char)
         for _, tName in ipairs(tagNames) do
             local tag = (hum and hum:FindFirstChild(tName)) or (char and char:FindFirstChild(tName))
@@ -6607,12 +6349,6 @@ do
                     end
                 elseif tag:IsA("StringValue") and tag.Value ~= "" then
                     if tag.Value == App.State.LocalPlayer.Name or tag.Value == App.State.LocalPlayer.DisplayName then
-                        return true
-                    else
-                        return false
-                    end
-                elseif (tag:IsA("IntValue") or tag:IsA("NumberValue")) and tag.Value > 0 then
-                    if tag.Value == App.State.LocalPlayer.UserId then
                         return true
                     else
                         return false
@@ -6649,25 +6385,9 @@ do
                         lastHealth = newHealth
                         if App.State.settings.hitSound == "none" or dmg <= 1 then return end
 
-                        local function canLocalPlayerDealDamage()
-                            local myChar = App.State.LocalPlayer.Character
-                            if not myChar then return false end
-                            local isFiring = App.Services.UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or (tick() - lastClickTime < 0.5)
-                            if not isFiring then return false end
-                            local myHum = myChar:FindFirstChildOfClass("Humanoid")
-                            if myHum and myHum.SeatPart then return true end
-                            local heldTool = myChar:FindFirstChildOfClass("Tool")
-                            return heldTool ~= nil and (not App.Features.isWeaponTool or App.Features.isWeaponTool(heldTool))
-                        end
-
                         local attr = isLocalPlayerAttacker(hum, char)
                         if attr == false then return end
                         if attr == true then
-                            learnHitSoundsFromRecentPlayback()
-                            playHitSound()
-                            return
-                        end
-                        if (tick() - lastGameHitMarkerTime) < 0.22 and canLocalPlayerDealDamage() then
                             learnHitSoundsFromRecentPlayback()
                             playHitSound()
                             return
@@ -6684,7 +6404,8 @@ do
                                 playHitSound()
                                 return
                             end
-                            if (tick() - lastGameHitMarkerTime) < 0.22 and canLocalPlayerDealDamage() then
+
+                            if tick() - lastGameHitMarkerTime < 0.25 then
                                 learnHitSoundsFromRecentPlayback()
                                 playHitSound()
                                 return
@@ -6692,24 +6413,19 @@ do
 
                             local myChar = App.State.LocalPlayer.Character
                             local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
-                            local heldTool = myChar and myChar:FindFirstChildOfClass("Tool")
-                            local isWeapon = heldTool and (not App.Features.isWeaponTool or App.Features.isWeaponTool(heldTool))
-                            if not isWeapon or not myHrp then return end
-                            if not (App.Services.UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or (tick() - lastClickTime < 0.28)) then
+                            local holdsTool = myChar and myChar:FindFirstChildOfClass("Tool") ~= nil
+                            if not holdsTool or not myHrp then return end
+                            if not (App.Services.UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or (tick() - lastClickTime < 0.35)) then
                                 return
                             end
 
                             local targetPart = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
-                            local cam = App.State.Camera or workspace.CurrentCamera
-                            if not targetPart or not cam then return end
+                            if not targetPart then return end
                             local dist = (targetPart.Position - myHrp.Position).Magnitude
-                            local dir = (targetPart.Position - cam.CFrame.Position)
-                            if dir.Magnitude > 0 then
-                                local dot = cam.CFrame.LookVector:Dot(dir.Unit)
-                                if (dist <= 10 and dot > 0.85) or dot > 0.97 then
-                                    learnHitSoundsFromRecentPlayback()
-                                    playHitSound()
-                                end
+                            local dir = (targetPart.Position - App.State.Camera.CFrame.Position)
+                            if dir.Magnitude > 0 and (dist <= 20 or App.State.Camera.CFrame.LookVector:Dot(dir.Unit) > 0.96) then
+                                learnHitSoundsFromRecentPlayback()
+                                playHitSound()
                             end
                         end)
                     end)
@@ -7361,10 +7077,9 @@ do
         shootWhileSprinting = "boolean", noExplosions = "boolean", antiAfk = "boolean", autoExecute = "boolean", quietVehicleEngine = "boolean", hideScriptInterface = "boolean",
         esp = "boolean", espBoxes = "boolean", espNames = "boolean", espDist = "boolean",
         espHealth = "boolean", espTeams = "boolean", espTeamsWhite = "boolean", weapon = "boolean",
-        aimbotTarget = { type = "string", allowed = { Head = true, Body = true } },
         chams = "boolean", chamsPriority = { type = "string", allowed = { Character = true, Center = true } },
         tracers = "boolean", espMaxDist = { type = "number", min = 100, max = 5000 },
-        vehicleEsp = "boolean", vehicleEspTypes = "table", submarineEsp = "boolean", uavEsp = "boolean",
+        vehicleEsp = "boolean", submarineEsp = "boolean", uavEsp = "boolean",
         ugvEsp = "boolean", droneEsp = "boolean", showTeamVehicles = "boolean",
         autoBuild = "boolean", autoCrates = "boolean", autoOil = "boolean", autoAirdrop = "boolean", autoDrones = "boolean",
         airdropTypes = "table",
@@ -7395,7 +7110,6 @@ do
         customTp = true, freeCam = true, collectCash = true,
     }
     local ALLOWED_AIRDROP_TYPES = { medal = true, research = true, money = true, oil = true }
-    local ALLOWED_VEHICLE_ESP_TYPES = { tank = true, plane = true, helicopter = true, boat = true, vehicle = true, hovercraft = true }
     local SUPPORTED_SCHEMA_VERSION = 1
 
     local function deepCopySimple(tbl, seen)
@@ -7588,26 +7302,6 @@ do
                                     end
                                 end
                                 pending.airdropTypes = cleanAirdrop
-                            elseif k == "vehicleEspTypes" then
-                                local curVehTypes = type(settings.vehicleEspTypes) == "table" and settings.vehicleEspTypes or {}
-                                local cleanVehTypes = {
-                                    tank = curVehTypes.tank ~= false,
-                                    plane = curVehTypes.plane ~= false,
-                                    helicopter = curVehTypes.helicopter ~= false,
-                                    boat = curVehTypes.boat ~= false,
-                                    vehicle = curVehTypes.vehicle ~= false,
-                                    hovercraft = curVehTypes.hovercraft ~= false,
-                                }
-                                for vk, vv in pairs(v) do
-                                    if type(vk) ~= "string" or not ALLOWED_VEHICLE_ESP_TYPES[vk] then
-                                        table.insert(validationErrors, "unknown vehicleEspTypes key '" .. tostring(vk) .. "'")
-                                    elseif type(vv) ~= "boolean" then
-                                        table.insert(validationErrors, "vehicleEspTypes." .. vk .. " expected boolean, got " .. type(vv))
-                                    else
-                                        cleanVehTypes[vk] = vv
-                                    end
-                                end
-                                pending.vehicleEspTypes = cleanVehTypes
                             else
                                 pending[k] = v
                             end
@@ -8372,9 +8066,6 @@ do
             if App.State.uiUpdaters and App.State.uiUpdaters.airdropTypes then
                 pcall(App.State.uiUpdaters.airdropTypes, App.State.settings.airdropTypes)
             end
-            if App.State.uiUpdaters and App.State.uiUpdaters.vehicleEspTypes then
-                pcall(App.State.uiUpdaters.vehicleEspTypes, App.State.settings.vehicleEspTypes)
-            end
             App.Services.TweenService:Create(AccentPreview, accentTweenInfo, {BackgroundColor3 = newAccent}):Play()
             AccentInput.Text = string.format("%d,%d,%d", r, g, b)
             for _, item in ipairs(swatchButtons) do
@@ -8504,63 +8195,6 @@ do
 do
     local g = App.UI.Factories.createGroup(App.UI.Pages.CombatLeft)
     App.UI.Factories.createToggle("Aimbot (RMB)", g, "aimbot")
-    do
-        local AimTargetCont = Instance.new("Frame", g)
-        AimTargetCont.Size = UDim2.new(1, 0, 0, 34)
-        AimTargetCont.BackgroundTransparency = 1
-        local AimTargetBtn = Instance.new("TextButton", AimTargetCont)
-        AimTargetBtn.Size = UDim2.new(1, -24, 0, 26)
-        AimTargetBtn.AnchorPoint = Vector2.new(0.5, 0.5)
-        AimTargetBtn.Position = UDim2.new(0.5, 0, 0.5, 0)
-        AimTargetBtn.TextColor3 = App.UI.Theme.TextMain
-        AimTargetBtn.Font = Enum.Font.GothamMedium
-        AimTargetBtn.TextSize = 12
-        AimTargetBtn.AutoButtonColor = false
-        AimTargetBtn.BackgroundColor3 = App.UI.Theme.OffColor
-        Instance.new("UICorner", AimTargetBtn).CornerRadius = UDim.new(0, 4)
-        local AimTargetStroke = Instance.new("UIStroke", AimTargetBtn)
-        AimTargetStroke.Color = App.UI.Theme.Border
-        AimTargetStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-
-        local aimTargetHovered = false
-        AimTargetBtn.MouseEnter:Connect(function()
-            aimTargetHovered = true
-            App.Services.TweenService:Create(AimTargetBtn, TweenInfo.new(0.15), { BackgroundColor3 = Color3.fromRGB(36, 36, 46) }):Play()
-        end)
-        AimTargetBtn.MouseLeave:Connect(function()
-            aimTargetHovered = false
-            App.Services.TweenService:Create(AimTargetBtn, TweenInfo.new(0.15), { BackgroundColor3 = App.UI.Theme.OffColor }):Play()
-        end)
-
-        local function refreshAimTargetText()
-            local t = (App.State.settings.aimbotTarget == "Body") and "Body" or "Head"
-            AimTargetBtn.Text = "Aim Target: " .. t
-        end
-        refreshAimTargetText()
-
-        App.State.uiUpdaters.aimbotTarget = function(val, silent)
-            App.State.settings.aimbotTarget = (val == "Body") and "Body" or "Head"
-            refreshAimTargetText()
-            if not silent then
-                App.Services.TweenService:Create(AimTargetBtn, TweenInfo.new(0.1, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
-                    BackgroundColor3 = App.UI.Theme.Accent,
-                    TextColor3 = Color3.fromRGB(0, 0, 0)
-                }):Play()
-                task.delay(0.12, function()
-                    if not AimTargetBtn or not AimTargetBtn.Parent then return end
-                    App.Services.TweenService:Create(AimTargetBtn, TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
-                        BackgroundColor3 = aimTargetHovered and Color3.fromRGB(36, 36, 46) or App.UI.Theme.OffColor,
-                        TextColor3 = App.UI.Theme.TextMain
-                    }):Play()
-                end)
-            end
-        end
-
-        AimTargetBtn.MouseButton1Click:Connect(function()
-            local nextVal = (App.State.settings.aimbotTarget == "Body") and "Head" or "Body"
-            App.State.uiUpdaters.aimbotTarget(nextVal)
-        end)
-    end
     App.UI.Factories.createToggle("Wall Check", g, "wallCheck")
     App.UI.Factories.createToggle(App.State.isWarTycoon and "Aimbot & Silent Aim FOV" or "Aimbot FOV", g, "fovEnabled")
     App.UI.Factories.createSlider("FOV Size", g, 20, 350, App.State.settings.fov, 5, "fov")
@@ -8777,19 +8411,19 @@ do
         local function trackAndHideCrosshairInst(inst)
             if not inst or isOwnOverlay(inst) then return end
             if not isCrosshairName(inst.Name) then return end
-            local seated = isPlayerSeatedInVehicle()
+            if isPlayerSeatedInVehicle() then return end
             if inst:IsA("ScreenGui") then
                 if hiddenCrosshairGuis[inst] == nil then
                     hiddenCrosshairGuis[inst] = inst.Enabled
                     local c = inst:GetPropertyChangedSignal("Enabled"):Connect(function()
                         if App.State.isScriptActive and isCurrentGen() and App.State.settings.ca_enabled
-                            and isCustomCrosshairActiveNow and not isPlayerSeatedInVehicle() and inst.Enabled then
+                            and not isPlayerSeatedInVehicle() and inst.Enabled then
                             inst.Enabled = false
                         end
                     end)
                     table.insert(crosshairPropConns, c)
                 end
-                if App.State.settings.ca_enabled and isCustomCrosshairActiveNow and not seated and inst.Enabled then
+                if App.State.settings.ca_enabled and inst.Enabled then
                     inst.Enabled = false
                 end
             elseif inst:IsA("GuiObject") then
@@ -8803,7 +8437,7 @@ do
                     end)
                     table.insert(crosshairPropConns, c)
                 end
-                if App.State.settings.ca_enabled and isCustomCrosshairActiveNow and not seated and inst.Visible then
+                if App.State.settings.ca_enabled and isCustomCrosshairActiveNow and inst.Visible then
                     inst.Visible = false
                 end
             end
@@ -8845,13 +8479,8 @@ do
             end)
         end
 
-        local wasSuppressingCrosshairs = false
         local function suppressCachedCrosshairs(shouldSuppress)
             shouldSuppress = shouldSuppress == true and not isPlayerSeatedInVehicle()
-            if not shouldSuppress and not wasSuppressingCrosshairs then
-                return
-            end
-            wasSuppressingCrosshairs = shouldSuppress
             for obj, originalVisible in pairs(hiddenCrosshairObjs) do
                 if obj and obj.Parent then
                     pcall(function()
@@ -9362,8 +8991,7 @@ if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.65) end
             if wasNativeFovControl then return end
             local target = lastScriptFov or math.clamp(tonumber(App.State.settings.customFovValue) or 70, 5, 120)
             local cur = cam.FieldOfView
-            local nowProp = tick()
-            if (not currentFovAllowZoom or cur >= 69.5) and math.abs(cur - target) > 0.25 then
+            if (not currentFovAllowZoom or cur >= 68) and math.abs(cur - target) > 0.25 then
                 setCameraFovSafe(cam, target)
             end
         end)
@@ -9374,18 +9002,12 @@ if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.65) end
     local nativeZoomLatchUntil = 0
     local forceExitUntil = 0
     table.insert(App.State.scriptConnections, fovUIS.InputChanged:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseWheel then
-            local t = tick()
-            lastZoomInputTime = t
-            if wasNativeFovControl then
-                nativeZoomLatchUntil = t + 2.5
-            end
-        end
+        if input.UserInputType == Enum.UserInputType.MouseWheel then lastZoomInputTime = tick() end
     end))
-    table.insert(App.State.scriptConnections, fovUIS.InputBegan:Connect(function(input, gpe)
+    table.insert(App.State.scriptConnections, fovUIS.InputBegan:Connect(function(input)
         if input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then
             -- Second Shift press while the game owns zoom = leaving the scope: take FOV back immediately and animate to custom.
-            if wasNativeFovControl and not fovUIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+            if wasNativeFovControl then
                 forceExitUntil = tick() + 0.7
                 nativeZoomLatchUntil = 0
             end
@@ -9588,7 +9210,6 @@ if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.65) end
                 wasNativeFovControl = false
                 previousFovContext = "normal"
                 lastScriptFov = nil
-                lastZoomInputTime = 0
                 nativeZoomLatchUntil = 0
                 forceExitUntil = 0
                 fovAnimFrom = nil
@@ -9602,11 +9223,26 @@ if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.65) end
             currentFovAllowZoom = (canVehicleZoom or canGunZoom)
             -- 70 is the game's neutral/reset FOV. Only values clearly below both
             -- neutral FOV and the configured FOV can represent a genuine zoom-in.
-            local zoomThreshold = math.min(targetFov, 70) - 1.5
-            local gameIsActuallyZooming = (curFov < zoomThreshold)
-            if gameIsActuallyZooming and (canVehicleZoom or canGunZoom) then
-                nativeZoomLatchUntil = now + 0.35
-            elseif wasNativeFovControl and (canVehicleZoom or canGunZoom) and curFov < 69.5 and now < nativeZoomLatchUntil then
+            local zoomThreshold = math.min(targetFov, 70) - 3
+            local gameIsActuallyZooming = false
+            if not inSeatTransition then
+                if inVehicle then
+                    gameIsActuallyZooming = curFov < 48
+                else
+                    gameIsActuallyZooming = curFov < zoomThreshold
+                end
+            end
+            -- Zoom started by the player (Shift / mouse wheel): if the game moved FOV below what we last set, let it own FOV.
+            local zoomInputHeld = fovUIS:IsKeyDown(Enum.KeyCode.LeftShift) or fovUIS:IsKeyDown(Enum.KeyCode.RightShift)
+            if zoomInputHeld then lastZoomInputTime = now end
+            if (canVehicleZoom or canGunZoom) and not inSeatTransition and (now - lastZoomInputTime) < 0.6 then
+                if (lastScriptFov ~= nil and curFov < lastScriptFov - 0.5 and curFov < 69)
+                    or (wasNativeFovControl and curFov < targetFov - 0.5 and curFov < 69) then
+                    gameIsActuallyZooming = true
+                    nativeZoomLatchUntil = now + 2.5
+                end
+            end
+            if not gameIsActuallyZooming and wasNativeFovControl and now < nativeZoomLatchUntil and curFov < targetFov - 0.5 and curFov < 69 and (canVehicleZoom or canGunZoom) then
                 gameIsActuallyZooming = true
             end
             if now < forceExitUntil then gameIsActuallyZooming = false end
@@ -9693,15 +9329,10 @@ if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.65) end
         local char = App.State.LocalPlayer and App.State.LocalPlayer.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not hum or hum.Health <= 0 then return end
-        local nowRs = tick()
         local target = lastScriptFov
         if target == nil then
+            if cam.FieldOfView < 68 and currentFovAllowZoom then return end
             target = math.clamp(tonumber(App.State.settings.customFovValue) or 70, 5, 120)
-        end
-        if currentFovAllowZoom then
-            if cam.FieldOfView < 68.5 or (cam.FieldOfView < 69.5 and nowRs < nativeZoomLatchUntil) then
-                return
-            end
         end
         if math.abs(cam.FieldOfView - target) > 0.25 then
             setCameraFovSafe(cam, target)
@@ -9709,7 +9340,8 @@ if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.65) end
     end))
 
     -- Failsafe: в транспорте жёстко возвращаем FOV из конфига, если игра держит его на 70.
-    -- Не вмешивается, пока игрок зумит (ПКМ/Shift/колесо) или прицел уменьшает FOV.
+    -- Не вмешивается, пока игрок зумит (Shift/колесо) или FOV явно ниже 48.
+    local lastVehFovDbg = 0
     local function vehicleFovEnforce()
         if not App.State.isScriptActive or not App.State.settings.customFovToggle then return end
         if wasNativeFovControl then return end
@@ -9719,25 +9351,17 @@ if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.65) end
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not hum or hum.Health <= 0 or not hum.SeatPart then return end
         local now = tick()
-        local allowVehZoom = not App.State.settings.disableVehicleZoom
-        if allowVehZoom then
-            if cam.FieldOfView < 68.5 or (cam.FieldOfView < 69.5 and now < nativeZoomLatchUntil) then
-                return
-            end
-        end
+        if fovUIS:IsKeyDown(Enum.KeyCode.LeftShift) or fovUIS:IsKeyDown(Enum.KeyCode.RightShift) or (now - lastZoomInputTime) < 0.6 then return end
         if fovAnimFrom ~= nil and now < fovAnimEnd then return end
         local target = math.clamp(tonumber(App.State.settings.customFovValue) or 70, 5, 120)
         local cur = cam.FieldOfView
-        if allowVehZoom then
-            if cur >= 68.5 and math.abs(cur - target) > 0.25 then
-                setCameraFovSafe(cam, target)
-                lastScriptFov = target
+        if cur >= 48 and math.abs(cur - target) > 0.25 then
+            if now - lastVehFovDbg > 5 then
+                lastVehFovDbg = now
+                print(string.format("[fov-dbg] vehicle cur=%.1f target=%.1f native=%s transition=%s", cur, target, tostring(wasNativeFovControl), tostring(now < seatTransitionUntil)))
             end
-        else
-            if cur >= 68.5 and math.abs(cur - target) > 0.25 then
-                setCameraFovSafe(cam, target)
-                lastScriptFov = target
-            end
+            setCameraFovSafe(cam, target)
+            lastScriptFov = target
         end
     end
     table.insert(App.State.scriptConnections, App.Services.RunService.Heartbeat:Connect(vehicleFovEnforce))
@@ -9796,19 +9420,7 @@ end
 do
 if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.7) end
     local g = App.UI.Factories.createGroup(App.UI.Pages.VisualsLeft)
-    local espSettingsHeader = Instance.new("Frame", g)
-    espSettingsHeader.Size = UDim2.new(1, 0, 0, 28)
-    espSettingsHeader.BackgroundTransparency = 1
-    local espSettingsLabel = Instance.new("TextLabel", espSettingsHeader)
-    espSettingsLabel.Size = UDim2.new(1, -24, 1, 0)
-    espSettingsLabel.Position = UDim2.new(0, 12, 0, 4)
-    espSettingsLabel.BackgroundTransparency = 1
-    espSettingsLabel.Text = "ESP Settings"
-    espSettingsLabel.TextColor3 = App.UI.Theme.TextMain
-    espSettingsLabel.Font = Enum.Font.GothamBold
-    espSettingsLabel.TextSize = 13
-    espSettingsLabel.TextXAlignment = Enum.TextXAlignment.Left
-
+    App.UI.Factories.createToggle("Player ESP", g, "esp")
     local grid = App.UI.Factories.createSubGrid(g)
     App.UI.Factories.createSubButton("Boxes", grid, "espBoxes")
     App.UI.Factories.createSubButton("Tracers", grid, "tracers")
@@ -9838,13 +9450,13 @@ if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.7) end
     
     local chamsGlowFrames = {}
     for i = 1, 3 do
-        local gf = Instance.new("Frame", ChamsWrapper)
-        gf.Size = UDim2.new(1, i*4, 1, i*4)
-        gf.Position = UDim2.new(0, -i*2, 0, -i*2)
-        gf.BackgroundTransparency = 1
-        gf.ZIndex = 0
-        Instance.new("UICorner", gf).CornerRadius = UDim.new(0, 4)
-        local gs = Instance.new("UIStroke", gf)
+        local g = Instance.new("Frame", ChamsWrapper)
+        g.Size = UDim2.new(1, i*4, 1, i*4)
+        g.Position = UDim2.new(0, -i*2, 0, -i*2)
+        g.BackgroundTransparency = 1
+        g.ZIndex = 0
+        Instance.new("UICorner", g).CornerRadius = UDim.new(0, 4)
+        local gs = Instance.new("UIStroke", g)
         gs.Color = App.UI.Theme.Accent
         gs.Thickness = 1.5
         gs.Transparency = App.State.settings.chams and (0.3 + i*0.2) or 1
@@ -9943,10 +9555,8 @@ if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.7) end
         end)
     end
 
-    g = App.UI.Factories.createGroup(App.UI.Pages.VisualsRight)
-    App.UI.Factories.createToggle("Player ESP", g, "esp")
-
     if App.State.isWarTycoon then
+    g = App.UI.Factories.createGroup(App.UI.Pages.VisualsRight)
     App.UI.Factories.createToggle("Vehicle ESP", g, "vehicleEsp", function(v)
         if not v then
             for _, draw in pairs(App.State.vehicleDrawings) do
@@ -9954,7 +9564,6 @@ if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.7) end
                 safeRemoveDrawing(draw.text)
                 if draw.healthText then safeRemoveDrawing(draw.healthText) end
                 if draw.occText then safeRemoveDrawing(draw.occText) end
-                if draw.tracer then safeRemoveDrawing(draw.tracer) end
                 if draw.chams then pcall(function() draw.chams:Destroy() end) end
             end
             table.clear(App.State.vehicleDrawings)
@@ -9962,251 +9571,12 @@ if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.7) end
         end
     end)
 
-    do
-        local vehicleEspOptions = {
-            { key = "tank", label = "Tanks", short = "Tank" },
-            { key = "plane", label = "Planes", short = "Plane" },
-            { key = "helicopter", label = "Helicopters", short = "Heli" },
-            { key = "boat", label = "Boats", short = "Boat" },
-            { key = "vehicle", label = "Ground Vehicles", short = "Ground" },
-            { key = "hovercraft", label = "Hovercrafts", short = "Hover" },
-        }
-        local isDropOpen = false
-        local closedH = 34
-        local openH = closedH + (#vehicleEspOptions * 26) + 8
-
-        local DropContainer = Instance.new("Frame", g)
-        DropContainer.Size = UDim2.new(1, 0, 0, closedH)
-        DropContainer.BackgroundTransparency = 1
-        DropContainer.ClipsDescendants = true
-        local dropPick = Instance.new("Frame", DropContainer)
-        dropPick.Name = "pickImage"
-        dropPick.Size = UDim2.new(1, -18, 0, 28)
-        dropPick.Position = UDim2.new(0, 9, 0, 1)
-        dropPick.BackgroundTransparency = 1
-        dropPick.ZIndex = 1
-        Instance.new("UICorner", dropPick).CornerRadius = UDim.new(0, 4)
-        local dropPickStroke = Instance.new("UIStroke", dropPick)
-        dropPickStroke.Color = App.UI.Theme.Accent
-        dropPickStroke.Thickness = 2
-        dropPickStroke.Transparency = 1
-
-        local HeaderBtn = Instance.new("TextButton", DropContainer)
-        HeaderBtn.Size = UDim2.new(1, -24, 0, 26)
-        HeaderBtn.Position = UDim2.new(0, 12, 0, 2)
-        HeaderBtn.BackgroundColor3 = App.UI.Theme.OffColor
-        HeaderBtn.Text = ""
-        HeaderBtn.AutoButtonColor = false
-        Instance.new("UICorner", HeaderBtn).CornerRadius = UDim.new(0, 4)
-        local HeaderStroke = Instance.new("UIStroke", HeaderBtn)
-        HeaderStroke.Color = App.UI.Theme.Accent
-        HeaderStroke.Thickness = 1
-        HeaderStroke.Transparency = 0.45
-        HeaderStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-
-        local HeaderLabel = Instance.new("TextLabel", HeaderBtn)
-        HeaderLabel.Size = UDim2.new(1, -26, 1, 0)
-        HeaderLabel.Position = UDim2.new(0, 8, 0, 0)
-        HeaderLabel.BackgroundTransparency = 1
-        HeaderLabel.Font = Enum.Font.GothamMedium
-        HeaderLabel.TextSize = 11
-        HeaderLabel.TextColor3 = App.UI.Theme.TextMain
-        HeaderLabel.TextXAlignment = Enum.TextXAlignment.Left
-        HeaderLabel.TextTruncate = Enum.TextTruncate.AtEnd
-
-        local ArrowLabel = Instance.new("TextLabel", HeaderBtn)
-        ArrowLabel.Size = UDim2.new(0, 18, 1, 0)
-        ArrowLabel.Position = UDim2.new(1, -20, 0, 0)
-        ArrowLabel.BackgroundTransparency = 1
-        ArrowLabel.Font = Enum.Font.GothamBold
-        ArrowLabel.TextSize = 11
-        ArrowLabel.TextColor3 = App.UI.Theme.TextSub
-        ArrowLabel.Text = "v"
-
-        local ListFrame = Instance.new("Frame", DropContainer)
-        ListFrame.Size = UDim2.new(1, -24, 0, (#vehicleEspOptions * 26) + 4)
-        ListFrame.Position = UDim2.new(0, 12, 0, closedH)
-        ListFrame.BackgroundColor3 = App.UI.Theme.OffColor
-        ListFrame.BackgroundTransparency = 0.35
-        Instance.new("UICorner", ListFrame).CornerRadius = UDim.new(0, 4)
-        local ListStroke = Instance.new("UIStroke", ListFrame)
-        ListStroke.Color = App.UI.Theme.Border
-        ListStroke.Thickness = 1
-        ListStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-
-        local ListLayout = Instance.new("UIListLayout", ListFrame)
-        ListLayout.SortOrder = Enum.SortOrder.LayoutOrder
-        ListLayout.Padding = UDim.new(0, 0)
-
-        local rowUpdaters = {}
-        local function refreshVehicleEspDropdown()
-            if type(App.State.settings.vehicleEspTypes) ~= "table" then
-                App.State.settings.vehicleEspTypes = { tank = true, plane = true, helicopter = true, boat = true, vehicle = true, hovercraft = true }
-            end
-            local selectedShorts = {}
-            for _, opt in ipairs(vehicleEspOptions) do
-                local on = App.State.settings.vehicleEspTypes[opt.key] ~= false
-                if on then table.insert(selectedShorts, opt.short) end
-                if rowUpdaters[opt.key] then rowUpdaters[opt.key](on) end
-            end
-            if #selectedShorts == #vehicleEspOptions then
-                HeaderLabel.Text = "Vehicle Types: All (6)"
-            elseif #selectedShorts == 0 then
-                HeaderLabel.Text = "Vehicle Types: None"
-            elseif #selectedShorts <= 2 then
-                HeaderLabel.Text = "Vehicles: " .. table.concat(selectedShorts, ", ")
-            else
-                HeaderLabel.Text = "Vehicle Types: " .. tostring(#selectedShorts) .. " selected"
-            end
-        end
-
-        HeaderBtn.MouseEnter:Connect(function()
-            App.Services.TweenService:Create(HeaderStroke, TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Transparency = 0}):Play()
-            App.Services.TweenService:Create(HeaderBtn, TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {BackgroundColor3 = Color3.fromRGB(36, 36, 46)}):Play()
-        end)
-        HeaderBtn.MouseLeave:Connect(function()
-            App.Services.TweenService:Create(HeaderStroke, TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Transparency = 0.45}):Play()
-            App.Services.TweenService:Create(HeaderBtn, TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {BackgroundColor3 = App.UI.Theme.OffColor}):Play()
-        end)
-
-        for idx, opt in ipairs(vehicleEspOptions) do
-            local RowBtn = Instance.new("TextButton", ListFrame)
-            RowBtn.Size = UDim2.new(1, 0, 0, 26)
-            RowBtn.LayoutOrder = idx
-            RowBtn.BackgroundColor3 = App.UI.Theme.Accent
-            RowBtn.BackgroundTransparency = 1
-            RowBtn.Text = ""
-            RowBtn.AutoButtonColor = false
-            RowBtn:SetAttribute("IgnoreAccentSwap", true)
-            local rowPick = Instance.new("Frame", RowBtn)
-            rowPick.Name = "pickImage"
-            rowPick.Size = UDim2.new(1, 2, 1, 2)
-            rowPick.Position = UDim2.new(0, -1, 0, -1)
-            rowPick.BackgroundTransparency = 1
-            rowPick.ZIndex = 1
-            Instance.new("UICorner", rowPick).CornerRadius = UDim.new(0, 4)
-            local rowPickStroke = Instance.new("UIStroke", rowPick)
-            rowPickStroke.Color = App.UI.Theme.Accent
-            rowPickStroke.Thickness = 2
-            rowPickStroke.Transparency = 1
-
-            local RowLbl = Instance.new("TextLabel", RowBtn)
-            RowLbl.Size = UDim2.new(1, -30, 1, 0)
-            RowLbl.Position = UDim2.new(0, 8, 0, 0)
-            RowLbl.BackgroundTransparency = 1
-            RowLbl.Font = Enum.Font.GothamMedium
-            RowLbl.TextSize = 11
-            RowLbl.TextColor3 = App.UI.Theme.TextMain
-            RowLbl.TextXAlignment = Enum.TextXAlignment.Left
-            RowLbl.Text = opt.label
-
-            local CheckBox = Instance.new("Frame", RowBtn)
-            CheckBox.Size = UDim2.new(0, 14, 0, 14)
-            CheckBox.AnchorPoint = Vector2.new(1, 0.5)
-            CheckBox.Position = UDim2.new(1, -8, 0.5, 0)
-            CheckBox.BackgroundColor3 = App.UI.Theme.OffColor
-            CheckBox:SetAttribute("VehicleEspTypeKey", opt.key)
-            CheckBox:SetAttribute("IgnoreAccentSwap", true)
-            Instance.new("UICorner", CheckBox).CornerRadius = UDim.new(0, 3)
-            local CheckStroke = Instance.new("UIStroke", CheckBox)
-            CheckStroke.Color = App.UI.Theme.Border
-            CheckStroke.Thickness = 1
-            CheckStroke:SetAttribute("VehicleEspTypeKey", opt.key)
-            CheckStroke:SetAttribute("IgnoreAccentSwap", true)
-
-            local CheckMark = Instance.new("TextLabel", CheckBox)
-            CheckMark.Size = UDim2.new(1, 0, 1, 0)
-            CheckMark.BackgroundTransparency = 1
-            CheckMark.Font = Enum.Font.GothamBold
-            CheckMark.TextSize = 10
-            CheckMark.TextColor3 = Color3.fromRGB(0, 0, 0)
-            CheckMark.Text = "✓"
-            CheckMark.TextTransparency = 1
-
-            local rowHovered = false
-            RowBtn.MouseEnter:Connect(function()
-                rowHovered = true
-                RowBtn.BackgroundColor3 = App.UI.Theme.Accent
-                App.Services.TweenService:Create(RowBtn, TweenInfo.new(0.18, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {BackgroundTransparency = 0.9}):Play()
-                local isOn = type(App.State.settings.vehicleEspTypes) ~= "table" or App.State.settings.vehicleEspTypes[opt.key] ~= false
-                if not isOn then
-                    App.Services.TweenService:Create(CheckStroke, TweenInfo.new(0.18, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Color = App.UI.Theme.Accent}):Play()
-                end
-            end)
-            RowBtn.MouseLeave:Connect(function()
-                rowHovered = false
-                App.Services.TweenService:Create(RowBtn, TweenInfo.new(0.18, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {BackgroundTransparency = 1}):Play()
-                local isOn = type(App.State.settings.vehicleEspTypes) ~= "table" or App.State.settings.vehicleEspTypes[opt.key] ~= false
-                App.Services.TweenService:Create(CheckStroke, TweenInfo.new(0.18, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Color = isOn and App.UI.Theme.Accent or App.UI.Theme.Border}):Play()
-            end)
-
-            rowUpdaters[opt.key] = function(on)
-                local twInfo = TweenInfo.new(0.18, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
-                App.Services.TweenService:Create(CheckBox, twInfo, {
-                    BackgroundColor3 = on and App.UI.Theme.Accent or App.UI.Theme.OffColor,
-                    Size = on and UDim2.new(0, 15, 0, 15) or UDim2.new(0, 14, 0, 14)
-                }):Play()
-                App.Services.TweenService:Create(CheckStroke, twInfo, {
-                    Color = (on or rowHovered) and App.UI.Theme.Accent or App.UI.Theme.Border
-                }):Play()
-                App.Services.TweenService:Create(CheckMark, twInfo, {
-                    TextTransparency = on and 0 or 1
-                }):Play()
-                App.Services.TweenService:Create(RowLbl, twInfo, {
-                    TextColor3 = on and App.UI.Theme.TextMain or App.UI.Theme.TextSub
-                }):Play()
-            end
-
-            RowBtn.MouseButton1Click:Connect(function()
-                if type(App.State.settings.vehicleEspTypes) ~= "table" then
-                    App.State.settings.vehicleEspTypes = { tank = true, plane = true, helicopter = true, boat = true, vehicle = true, hovercraft = true }
-                end
-                App.State.settings.vehicleEspTypes[opt.key] = not (App.State.settings.vehicleEspTypes[opt.key] ~= false)
-                refreshVehicleEspDropdown()
-            end)
-        end
-
-        local function setDropOpen(openState)
-            isDropOpen = openState
-            ArrowLabel.Text = isDropOpen and "^" or "v"
-            App.Services.TweenService:Create(
-                DropContainer,
-                TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
-                { Size = UDim2.new(1, 0, 0, isDropOpen and openH or closedH) }
-            ):Play()
-        end
-        App.State.shared.searchExpanders = App.State.shared.searchExpanders or {}
-        App.State.shared.searchExpanders[DropContainer] = function()
-            if not isDropOpen then setDropOpen(true) end
-        end
-        HeaderBtn.MouseButton1Click:Connect(function()
-            setDropOpen(not isDropOpen)
-        end)
-
-        App.State.uiUpdaters.vehicleEspTypes = function(val)
-            if type(val) == "table" then
-                App.State.settings.vehicleEspTypes = {
-                    tank = val.tank ~= false,
-                    plane = val.plane ~= false,
-                    helicopter = val.helicopter ~= false,
-                    boat = val.boat ~= false,
-                    vehicle = val.vehicle ~= false,
-                    hovercraft = val.hovercraft ~= false,
-                }
-            end
-            refreshVehicleEspDropdown()
-        end
-
-        refreshVehicleEspDropdown()
-    end
-
     App.UI.Factories.createToggle("Submarine ESP", g, "submarineEsp", function(v)
         if not v then
             for _, draw in pairs(App.State.subDrawings) do 
                 safeRemoveDrawing(draw.box)
                 safeRemoveDrawing(draw.text)
                 if draw.healthText then safeRemoveDrawing(draw.healthText) end
-                if draw.tracer then safeRemoveDrawing(draw.tracer) end
                 if draw.chams then pcall(function() draw.chams:Destroy() end) end
             end
             table.clear(App.State.subDrawings)
@@ -10218,7 +9588,6 @@ if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.7) end
                 safeRemoveDrawing(draw.box)
                 safeRemoveDrawing(draw.text)
                 if draw.healthText then safeRemoveDrawing(draw.healthText) end 
-                if draw.tracer then safeRemoveDrawing(draw.tracer) end
                 if draw.chams then pcall(function() draw.chams:Destroy() end) end
             end
             table.clear(App.State.uavDrawings)
@@ -10230,7 +9599,6 @@ if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.7) end
                 safeRemoveDrawing(draw.box)
                 safeRemoveDrawing(draw.text)
                 if draw.healthText then safeRemoveDrawing(draw.healthText) end 
-                if draw.tracer then safeRemoveDrawing(draw.tracer) end
                 if draw.chams then pcall(function() draw.chams:Destroy() end) end
             end
             table.clear(App.State.ugvDrawings)
@@ -10242,13 +9610,13 @@ if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.7) end
                 safeRemoveDrawing(draw.box)
                 safeRemoveDrawing(draw.text)
                 if draw.healthText then safeRemoveDrawing(draw.healthText) end 
-                if draw.tracer then safeRemoveDrawing(draw.tracer) end
                 if draw.chams then pcall(function() draw.chams:Destroy() end) end
             end
             table.clear(App.State.droneDrawings)
         end
     end)
     else
+    g = App.UI.Factories.createGroup(App.UI.Pages.VisualsRight)
     App.UI.Factories.createToggle("Team Check", g, "teamCheck")
     App.UI.Factories.createSlider("ESP Max Distance", g, 100, 5000, App.State.settings.espMaxDist, 50, "espMaxDist")
     end
@@ -10498,28 +9866,9 @@ do
 
     refreshAirdropDropdown()
 end
-local function makeSpawnRequiredGuard(settingKey)
-    local reverting = false
-    return function(state)
-        if state and not reverting and not App.State.baseSpawnCapturedExact then
-            reverting = true
-            App.State.settings[settingKey] = false
-            task.defer(function()
-                if App.State.uiUpdaters and App.State.uiUpdaters[settingKey] then
-                    App.State.uiUpdaters[settingKey](false)
-                end
-                reverting = false
-            end)
-            if App.UI.sendBindNotification then
-                App.UI.sendBindNotification("Capture spawn first (TP to Base)")
-            end
-        end
-    end
-end
+App.UI.Factories.createToggle("Auto Crates", AutoFarmGroup, "autoCrates")
 
-App.UI.Factories.createToggle("Auto Crates", AutoFarmGroup, "autoCrates", makeSpawnRequiredGuard("autoCrates"))
-
-App.UI.OilContainer = App.UI.Factories.createToggle("Auto Oil", AutoFarmGroup, "autoOil", makeSpawnRequiredGuard("autoOil"))
+App.UI.OilContainer = App.UI.Factories.createToggle("Auto Oil", AutoFarmGroup, "autoOil")
 App.UI.Factories.createInfoModal({
     container = App.UI.OilContainer,
     text = "remember that everyone sees your nickname when you pick up a barrel",
@@ -10573,11 +9922,9 @@ do
     App.UI.Factories.createKeybind("Fly Bind", g, "fly")
     App.UI.Factories.createKeybind("Noclip Bind", g, "noclip")
     App.UI.Factories.createKeybind("Click TP Bind", g, "clickTp")
-
-    local gBindsR = App.UI.Factories.createGroup(App.UI.Pages.BindsRight)
-    App.UI.Factories.createKeybind("Custom TP Bind", gBindsR, "customTp")
-    App.UI.Factories.createKeybind("Free Cam Bind", gBindsR, "freeCam")
-    if App.State.isWarTycoon then App.UI.Factories.createKeybind("Collect Cash Bind", gBindsR, "collectCash") end
+    App.UI.Factories.createKeybind("Custom TP Bind", g, "customTp")
+    App.UI.Factories.createKeybind("Free Cam Bind", g, "freeCam")
+    if App.State.isWarTycoon then App.UI.Factories.createKeybind("Collect Cash Bind", g, "collectCash") end
 
     g = App.UI.Factories.createGroup(App.UI.Pages.MiscLeft)
     App.UI.Factories.createToggle("Anti AFK", g, "antiAfk")
@@ -10816,27 +10163,7 @@ do
         if App.UI.setInterfaceHidden then App.UI.setInterfaceHidden(state) end
     end)
 
-    local function isSeatedInVehicleForFreecam()
-        local ch = App.State.LocalPlayer and App.State.LocalPlayer.Character
-        local hm = ch and ch:FindFirstChildOfClass("Humanoid")
-        return hm ~= nil and hm.SeatPart ~= nil
-    end
-    local revertingFreeCam = false
-    App.UI.FreeCamContainer = App.UI.Factories.createToggle("Free Cam", g, "freeCam", function(state)
-        if state and not revertingFreeCam and isSeatedInVehicleForFreecam() then
-            revertingFreeCam = true
-            App.State.settings.freeCam = false
-            task.defer(function()
-                if App.State.uiUpdaters and App.State.uiUpdaters.freeCam then
-                    App.State.uiUpdaters.freeCam(false)
-                end
-                revertingFreeCam = false
-            end)
-            if App.UI.sendBindNotification then
-                App.UI.sendBindNotification("Free Cam unavailable in vehicle")
-            end
-        end
-    end)
+    App.UI.FreeCamContainer = App.UI.Factories.createToggle("Free Cam", g, "freeCam")
     App.UI.Factories.createSlider("Free Cam Speed", g, 5, 1000, App.State.settings.freeCamSpeed, 5, "freeCamSpeed")
 end
 
@@ -10979,14 +10306,14 @@ modScope:trackConn(App.Services.RunService.Heartbeat:Connect(function()
     end
 end))
 
-App.Features.checkVisibility = function(targetChar, targetPart)
-    local aimPart = (targetPart and targetPart.Parent) and targetPart or targetChar:FindFirstChild("Head") or targetChar:FindFirstChild("HumanoidRootPart")
-    if not aimPart then return false end
+App.Features.checkVisibility = function(targetChar)
+    local head = targetChar:FindFirstChild("Head")
+    if not head then return false end
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
     params.FilterDescendantsInstances = {App.State.LocalPlayer.Character, targetChar}
     params.IgnoreWater = true
-    return not workspace:Raycast(App.State.Camera.CFrame.Position, aimPart.Position - App.State.Camera.CFrame.Position, params)
+    return not workspace:Raycast(App.State.Camera.CFrame.Position, head.Position - App.State.Camera.CFrame.Position, params)
 end
 
 
@@ -11001,7 +10328,6 @@ do
 
     modScope:trackRenderStep(aimBindId)
     App.Services.RunService:BindToRenderStep(aimBindId, Enum.RenderPriority.Camera.Value + 1, function(renderDt)
-        if not App.State.isScriptActive then return end
         App.State.Camera = workspace.CurrentCamera
         if not App.State.Camera then return end
         local targetLocked = false
@@ -11021,16 +10347,6 @@ do
             fovTargetTrans = 0
         end
 
-        local function getAimPart(cached, char)
-            if not cached then return nil end
-            if App.State.settings.aimbotTarget == "Body" then
-                if cached.hrp and cached.hrp.Parent then return cached.hrp end
-                local torso = char and (char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso"))
-                if torso and torso.Parent then return torso end
-            end
-            return (cached.head and cached.head.Parent) and cached.head or cached.hrp
-        end
-
         if App.State.settings.aimbot then
             local isAimHeld = App.Services.UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) or App.State.execState.isMobile
             if isAimHeld and App.State.activeTarget and App.State.activeTarget.Parent == App.Services.Players and App.State.activeTarget ~= App.State.LocalPlayer and not App.State.settings.whitelist[App.State.activeTarget.Name] and (not App.State.settings.noAimbotOnFriends or not App.State.execState.isFriend(App.State.activeTarget)) then
@@ -11048,12 +10364,11 @@ do
                             aCached = nil
                         end
                     end
-                    local aPart = getAimPart(aCached, aChar)
-                    if aCached and aPart and aCached.hum.Health > 0 and (not App.State.settings.teamCheck or App.State.LocalPlayer.Team == nil or App.State.activeTarget.Team ~= App.State.LocalPlayer.Team) then
-                        local pos, onScreen = App.State.Camera:WorldToViewportPoint(aPart.Position)
+                    if aCached and aCached.hum.Health > 0 and (not App.State.settings.teamCheck or App.State.LocalPlayer.Team == nil or App.State.activeTarget.Team ~= App.State.LocalPlayer.Team) then
+                        local pos, onScreen = App.State.Camera:WorldToViewportPoint(aCached.head.Position)
                         if onScreen and pos.Z > 0 then
                             local dist = (mouseLoc - Vector2.new(pos.X, pos.Y)).Magnitude
-                            if dist <= trackDist and (not App.State.settings.wallCheck or App.Features.checkVisibility(aChar, aPart)) then
+                            if dist <= trackDist and (not App.State.settings.wallCheck or App.Features.checkVisibility(aChar)) then
                                 closestForDamage = App.State.activeTarget
                             end
                         end
@@ -11078,14 +10393,13 @@ do
                                     cached = nil
                                 end
                             end
-                            local aimPart = getAimPart(cached, char)
-                            if cached and aimPart and cached.hum.Health > 0 then
+                            if cached and cached.hum.Health > 0 then
                                 if not App.State.settings.teamCheck or App.State.LocalPlayer.Team == nil or player.Team ~= App.State.LocalPlayer.Team then
-                                    local pos, onScreen = App.State.Camera:WorldToViewportPoint(aimPart.Position)
+                                    local pos, onScreen = App.State.Camera:WorldToViewportPoint(cached.head.Position)
                                     if onScreen and pos.Z > 0 then
                                         local dist = (mouseLoc - Vector2.new(pos.X, pos.Y)).Magnitude
                                         if dist <= trackDist then
-                                            if not App.State.settings.wallCheck or App.Features.checkVisibility(char, aimPart) then
+                                            if not App.State.settings.wallCheck or App.Features.checkVisibility(char) then
                                                 trackDist = dist
                                                 closestForDamage = player
                                             end
@@ -11101,11 +10415,10 @@ do
 
             if isAimHeld and App.State.activeTarget then
                 local tCache = App.State.execState.r6Cache[App.State.activeTarget]
-                local tAimPart = getAimPart(tCache, App.State.activeTarget.Character)
-                if tCache and tAimPart and tAimPart.Parent then
+                if tCache and tCache.head and tCache.head.Parent then
                     targetLocked = true
                     targetFovColor = Color3.fromRGB(255, 50, 50)
-                    local aimPos = tAimPart.Position
+                    local aimPos = tCache.head.Position
                     local tHrp = (tCache.hrp and tCache.hrp.Parent) and tCache.hrp or (App.State.activeTarget.Character and App.State.activeTarget.Character:FindFirstChild("HumanoidRootPart"))
                     if tHrp then
                         if App.State.settings.autoPredict then
@@ -11281,16 +10594,6 @@ do
                             end)
                         end
                     elseif App.State.uiUpdaters[key] then
-                        if key == "freeCam" and not App.State.settings.freeCam then
-                            local ch = App.State.LocalPlayer and App.State.LocalPlayer.Character
-                            local hm = ch and ch:FindFirstChildOfClass("Humanoid")
-                            if hm and hm.SeatPart ~= nil then
-                                if App.UI.sendBindNotification then
-                                    App.UI.sendBindNotification("Free Cam unavailable in vehicle")
-                                end
-                                continue
-                            end
-                        end
                         App.State.settings[key] = not App.State.settings[key]
                         local newState = App.State.settings[key]
                         App.State.uiUpdaters[key](newState)
@@ -11653,7 +10956,6 @@ do
         if App.Features.updateNoFallDmgState then pcall(App.Features.updateNoFallDmgState, false) end
     end)
     App.Services.RunService:BindToRenderStep(plrBindId, Enum.RenderPriority.Camera.Value + 1, function(dt)
-        if not App.State.isScriptActive then return end
         App.State.Camera = workspace.CurrentCamera
         if not App.State.Camera then return end
         if App.State.settings.customWalkspeed and App.State.LocalPlayer.Character then
@@ -11666,23 +10968,6 @@ do
             end
         end
 
-        if App.State.settings.freeCam then
-            local fcChar = App.State.LocalPlayer and App.State.LocalPlayer.Character
-            local fcHum = fcChar and fcChar:FindFirstChildOfClass("Humanoid")
-            if fcHum and fcHum.SeatPart ~= nil then
-                App.State.settings.freeCam = false
-                if App.State.freecamActive and App.Features.stopFreecam then
-                    App.Features.stopFreecam()
-                end
-                if App.State.uiUpdaters and App.State.uiUpdaters.freeCam then
-                    task.defer(function()
-                        if App.State.uiUpdaters and App.State.uiUpdaters.freeCam then
-                            App.State.uiUpdaters.freeCam(false)
-                        end
-                    end)
-                end
-            end
-        end
         if App.State.settings.freeCam and not App.State.freecamActive then
             App.State.freecamActive = true
             App.State.freecamSaved = {
@@ -11811,83 +11096,38 @@ end)
 if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.85) end
 -- === MODULE: features/visuals.lua ===
 App.Modules.run("features/visuals", function(modScope)
-local deadEntityModels = setmetatable({}, {__mode = "k"})
 App.Features.getEntityData = function(model)
     if not model then return nil end
-    if deadEntityModels[model] then
-        return { dead = true, hasHealth = true, seats = {}, visibleParts = {} }
-    end
     local cachedData = App.State.entityDataCache[model]
     if cachedData then
         local a, h = cachedData.anchor, cachedData.healthNode
-        if h and not h:IsDescendantOf(model) then
-            deadEntityModels[model] = true
-            cachedData.dead = true
-            return cachedData
-        end
-        local ttl = (cachedData.hasHealth and cachedData.visibleParts and #cachedData.visibleParts > 0) and 30 or 1
-        if (tick() - cachedData.t) < ttl and (not a or a:IsDescendantOf(model)) then
+        if (tick() - cachedData.t) < 30 and (not a or a:IsDescendantOf(model)) and (not h or h:IsDescendantOf(model)) then
             cachedData.owner = model:GetAttribute("Owner")
             cachedData.team = model:GetAttribute("Team")
             return cachedData
         end
-        App.State.entityDataCache[model] = nil
+        App.State.entityDataCache[model] = nil -- anchor/health node gone or cache too old (e.g. model was cached while still streaming in)
     end
     
-    local data = { t = tick(), seats = {}, healthNode = nil, hasHealth = false, deadFlagNode = nil, owner = model:GetAttribute("Owner"), team = model:GetAttribute("Team"), anchor = nil, offset = CFrame.new(), size = Vector3.new(), visibleParts = {} }
+    local data = { t = tick(), seats = {}, healthNode = nil, hasHealth = false, owner = model:GetAttribute("Owner"), team = model:GetAttribute("Team"), anchor = nil, offset = CFrame.new(), size = Vector3.new() }
     local parts = {}
 
-    local directHealth = model:FindFirstChild("Health")
-    if directHealth and directHealth:IsA("ValueBase") then
-        data.healthNode = directHealth
-        data.hasHealth = true
-    else
-        local directHum = model:FindFirstChildOfClass("Humanoid")
-        if directHum then
-            data.healthNode = directHum
-            data.hasHealth = true
-        end
-    end
-
-    local fallbackHealthNode = nil
     for _, d in ipairs(model:GetDescendants()) do
         if d:IsA("VehicleSeat") or d:IsA("Seat") then
             table.insert(data.seats, d)
             if not data.anchor then data.anchor = d end
-        elseif d:IsA("BoolValue") and not data.deadFlagNode then
-            local ld = string.lower(d.Name)
-            if ld == "destroyed" or ld == "dead" or ld == "exploded" or ld == "detonated" or ld == "broken" or ld == "isdead" then
-                data.deadFlagNode = d
-            elseif ld == "alive" then
-                data.aliveFlagNode = d
-            end
         elseif not data.healthNode then
-            local ld = string.lower(d.Name)
-            if (ld == "health" or ld == "hp" or ld == "currenthealth" or ld == "dronehealth" or ld == "vehiclehealth" or ld == "hull") and d:IsA("ValueBase") then
-                local pName = d.Parent and string.lower(d.Parent.Name) or ""
-                if d.Parent == model or pName == "stats" or pName == "values" or pName == "config" or pName == "settings" then
-                    data.healthNode = d
-                    data.hasHealth = true
-                elseif not fallbackHealthNode then
-                    fallbackHealthNode = d
-                end
-            elseif d:IsA("Humanoid") and not fallbackHealthNode then
-                local isPlayerChar = App.Services.Players:GetPlayerFromCharacter(d.Parent) ~= nil
-                if not isPlayerChar then
-                    fallbackHealthNode = d
-                end
+            if d:IsA("Humanoid") then
+                data.healthNode = d
+                data.hasHealth = true
+            elseif d.Name == "Health" and d:IsA("ValueBase") then
+                data.healthNode = d
+                data.hasHealth = true
             end
         end
         if d:IsA("BasePart") then
             table.insert(parts, d)
-            if d.Transparency < 0.99 then
-                table.insert(data.visibleParts, d)
-            end
         end
-    end
-    if not data.healthNode and fallbackHealthNode then
-        data.healthNode = fallbackHealthNode
-        data.hasHealth = true
     end
 
     if not data.anchor then 
@@ -11936,82 +11176,34 @@ App.Features.getEntityData = function(model)
 end
 
 App.Features.checkEntityHealth = function(model)
-    if not model or not model.Parent or not model:IsDescendantOf(workspace) then return false, 0, true end
-    if deadEntityModels[model] then return false, 0, true end
-    if model:GetAttribute("Destroyed") == true or model:GetAttribute("Dead") == true or model:GetAttribute("Exploded") == true or model:GetAttribute("Detonated") == true or model:GetAttribute("Broken") == true or model:GetAttribute("IsDead") == true then
-        deadEntityModels[model] = true
-        return false, 0, true
-    end
+    if not model then return false, 100, false end
     local data = App.Features.getEntityData(model)
     if not data then return false, 100, false end
-    if data.dead then return false, 0, true end
-    if data.deadFlagNode and data.deadFlagNode.Parent and data.deadFlagNode.Value == true then
-        deadEntityModels[model] = true
-        return false, 0, true
-    end
-    if data.aliveFlagNode and data.aliveFlagNode.Parent and data.aliveFlagNode.Value == false then
-        deadEntityModels[model] = true
-        return false, 0, true
-    end
-
-    if data.visibleParts and #data.visibleParts > 0 then
-        local visCount = 0
-        for _, p in ipairs(data.visibleParts) do
-            if p and p.Parent and p:IsDescendantOf(model) and p.Transparency < 0.99 then
-                visCount = visCount + 1
-            end
-        end
-        if visCount == 0 or (#data.visibleParts >= 4 and (visCount / #data.visibleParts) < 0.3) then
-            return false, 0, data.hasHealth
-        end
-    end
     
     local hpNum = 100
     local hasHealth = false
-    local attrHealth = model:GetAttribute("Health")
-    if attrHealth == nil then attrHealth = model:GetAttribute("HP") or model:GetAttribute("CurrentHealth") end
-    if attrHealth == nil and data.anchor and data.anchor.Parent then
-        attrHealth = data.anchor:GetAttribute("Health") or data.anchor:GetAttribute("HP")
-    end
     if data.hasHealth and data.healthNode then
-        if not data.healthNode.Parent then
-            if type(attrHealth) == "number" and attrHealth > 0.05 then
-                hpNum = attrHealth
-                hasHealth = true
-            else
-                return false, 0, true
-            end
-        else
-            if data.healthNode:IsA("Humanoid") then
-                hpNum = data.healthNode.Health
-            elseif data.healthNode:IsA("ValueBase") then
-                hpNum = data.healthNode.Value
-            end
-            hasHealth = true
-            if type(attrHealth) == "number" and attrHealth <= 0.05 then
-                hpNum = 0
-            end
+        if data.healthNode:IsA("Humanoid") then
+            hpNum = data.healthNode.Health
+        elseif data.healthNode:IsA("ValueBase") then
+            hpNum = data.healthNode.Value
         end
+        hasHealth = true
     else
-        if type(attrHealth) == "number" then 
-            hpNum = attrHealth
+        local attr = model:GetAttribute("Health")
+        if type(attr) == "number" then 
+            hpNum = attr
             data.hasHealth = true 
             hasHealth = true
         end
-    end
-    if hasHealth and hpNum <= 0.05 then
-        return false, 0, true
     end
     return hpNum > 0, hpNum, hasHealth
 end
 
 App.Features.isVehicleOccupied = function(model)
     if not model then return false end
-    local data = App.Features.getEntityData(model)
-    local seats = data and data.seats
-    if not seats then return false end
-    for _, desc in ipairs(seats) do
-        if desc and desc.Parent then
+    for _, desc in ipairs(model:GetDescendants()) do
+        if desc:IsA("VehicleSeat") or desc:IsA("Seat") then
             if desc.Occupant ~= nil then return true end
             for _, child in ipairs(desc:GetChildren()) do
                 if child:IsA("Weld") or child:IsA("WeldConstraint") then
@@ -12131,9 +11323,8 @@ modScope:trackTask(spawnSupervised("visuals#1", function()
             local gs = workspace:FindFirstChild("Game Systems")
             if gs then
                 local newVehicles = {}
-                local newVehicleCategories = {}
                 local scanned = 0
-                local function scan(p, catKey)
+                local function scan(p)
                     for _, obj in ipairs(p:GetDescendants()) do
                         scanned = scanned + 1
                         if scanned % 400 == 0 then task.wait(); if not isCurrentGen() then return end end
@@ -12143,7 +11334,6 @@ modScope:trackTask(spawnSupervised("visuals#1", function()
                                 local lowerMdl = string.lower(mdl.Name)
                                 if not string.find(lowerMdl, "ejectiongroup") and not string.find(lowerMdl, "dronecontroller") then
                                     table.insert(newVehicles, obj)
-                                    newVehicleCategories[obj] = catKey or "vehicle"
                                 end
                             end
                         end
@@ -12151,43 +11341,26 @@ modScope:trackTask(spawnSupervised("visuals#1", function()
                 end
                 
                 local foundSpecific = false
-                local workspaces = {
-                    { name = "Tank Workspace", key = "tank" },
-                    { name = "Plane Workspace", key = "plane" },
-                    { name = "Helicopter Workspace", key = "helicopter" },
-                    { name = "Boat Workspace", key = "boat" },
-                    { name = "Vehicle Workspace", key = "vehicle" },
-                    { name = "Hovercraft Workspace", key = "hovercraft" },
-                }
+                local workspaces = {"Tank Workspace", "Plane Workspace", "Helicopter Workspace", "Boat Workspace", "Vehicle Workspace", "Hovercraft Workspace"}
                 
-                for _, ws in ipairs(workspaces) do
-                    local folder = gs:FindFirstChild(ws.name) or gs:FindFirstChild(string.lower(ws.name))
+                for _, name in ipairs(workspaces) do
+                    local folder = gs:FindFirstChild(name) or gs:FindFirstChild(string.lower(name))
                     if folder then 
                         foundSpecific = true
-                        scan(folder, ws.key)
+                        scan(folder)
                     end
                 end
                 
                 if not foundSpecific then
                     if tick() - (App.State.lastFullVehicleScan or 0) > 10 then
                         App.State.lastFullVehicleScan = tick()
-                        scan(gs, "vehicle")
+                        scan(gs)
                     else
                         newVehicles = App.State.vehicles
-                        newVehicleCategories = App.State.vehicleCategories or {}
                     end
                 end
                 
-                local modelSet = {}
-                for _, vSeat in ipairs(newVehicles) do
-                    if vSeat and vSeat.Parent then
-                        local mdl = vSeat:FindFirstAncestorOfClass("Model")
-                        if mdl then modelSet[mdl] = true end
-                    end
-                end
                 App.State.vehicles = newVehicles
-                App.State.vehicleCategories = newVehicleCategories
-                App.State.vehicleModelSet = modelSet
             end
             task.wait(App.State.execState.isMobile and 5 or 3)
         else
@@ -12202,7 +11375,7 @@ local lastSysCheck = 0
 local function updateEntityEspGroup(cam, cacheList, drawingsList, color, boxScale, checkTeam, allowedNames)
     local currentModels = {}
     for _, obj in ipairs(cacheList) do
-        if obj and obj.Parent and obj:IsA("Model") and (not allowedNames or allowedNames[obj.Name]) then
+        if obj:IsA("Model") and (not allowedNames or allowedNames[obj.Name]) then
             table.insert(currentModels, obj)
         end
     end
@@ -12211,35 +11384,21 @@ local function updateEntityEspGroup(cam, cacheList, drawingsList, color, boxScal
         seen[model] = true
         local entry = drawingsList[model]
         if not entry then
-            local isAliveCheck = App.Features.checkEntityHealth(model)
-            if not isAliveCheck then continue end
             local cham = App.Drawing.createCham(color)
             entry = {
                 box = App.Drawing.createDrawing("Square", {Thickness = 1.5, Color = color, Filled = false, Visible = false}),
                 text = App.Drawing.createDrawing("Text", {Center = true, Size = 14, Font = 2, Color = color, Outline = true, OutlineColor = Color3.new(0, 0, 0), Visible = false}),
                 healthText = App.Drawing.createDrawing("Text", {Center = true, Size = 14, Font = 2, Color = Color3.fromRGB(100, 255, 100), Outline = true, OutlineColor = Color3.new(0, 0, 0), Visible = false}),
-                tracer = App.Drawing.createDrawing("Line", {Thickness = 1.5, Color = color, Visible = false}),
                 chams = cham
             }
             drawingsList[model] = entry
         end
-        local okEnt = pcall(function()
-            if not model.Parent then
-                queueEspFadeOut({ entry.box, entry.text, entry.healthText, entry.tracer }, entry.chams)
-                drawingsList[model] = nil
-                return
-            end
+        pcall(function()
             local isAlive, currentHp, hasHealth = App.Features.checkEntityHealth(model)
-            if not isAlive then
-                queueEspFadeOut({ entry.box, entry.text, entry.healthText, entry.tracer }, entry.chams)
-                drawingsList[model] = nil
-                return
-            end
-            if checkTeam and not App.State.settings.showTeamVehicles and App.Features.isFriendlyVehicle(model) then
+            if not isAlive or (checkTeam and not App.State.settings.showTeamVehicles and App.Features.isFriendlyVehicle(model)) then
                 entry.box.Visible = false
                 entry.text.Visible = false
                 entry.healthText.Visible = false
-                if entry.tracer then entry.tracer.Visible = false end
                 entry.chams.Adornee = nil
                 entry.chams.Enabled = false
                 return
@@ -12247,62 +11406,23 @@ local function updateEntityEspGroup(cam, cacheList, drawingsList, color, boxScal
             local hTxt = hasHealth and (math.floor(currentHp) .. " HP") or ""
             local cf, size = model:GetBoundingBox()
             local mData = App.Features.getEntityData(model)
-            if mData and mData.anchor and mData.anchor.Parent then
+            if mData and mData.anchor then
                 cf = mData.anchor.CFrame * mData.offset
                 size = mData.size
             end
-            if cf.Position ~= cf.Position or size.Magnitude <= 0.01 then
-                queueEspFadeOut({ entry.box, entry.text, entry.healthText, entry.tracer }, entry.chams)
-                drawingsList[model] = nil
-                return
-            end
-            local showBoxes = App.State.settings.espBoxes
-            local showNames = App.State.settings.espNames
-            local showDist = App.State.settings.espDist
-            local showHealth = App.State.settings.espHealth
-            local showChams = App.State.settings.chams
-            local showTracers = App.State.settings.tracers
-
-            local c2d, onC = cam:WorldToViewportPoint(cf.Position)
-            if showTracers and entry.tracer and onC and c2d.Z > 0 then
-                entry.tracer.From = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y)
-                entry.tracer.To = Vector2.new(c2d.X, c2d.Y)
-                entry.tracer.Visible = true
-            elseif entry.tracer then
-                entry.tracer.Visible = false
-            end
-
             local bbox = App.Features.get2DBoundingBox(cf, size, boxScale)
             if bbox then
-                if showChams then
-                    entry.chams.Adornee = model
-                    entry.chams.Enabled = true
-                else
-                    entry.chams.Adornee = nil
-                    entry.chams.Enabled = false
-                end
-                local dist = math.floor((App.State.Camera.CFrame.Position - cf.Position).Magnitude)
-                local labelStr = nil
-                if showNames and showDist then
-                    labelStr = model.Name .. "  |  " .. dist .. "m"
-                elseif showNames then
-                    labelStr = model.Name
-                elseif showDist then
-                    labelStr = dist .. "m"
-                end
-
+                entry.chams.Adornee = model
+                entry.chams.Enabled = true
+                entry.box.Visible = false
                 if bbox.allInFront then
                     entry.box.Size = Vector2.new(bbox.maxX - bbox.minX, bbox.maxY - bbox.minY)
                     entry.box.Position = Vector2.new(bbox.minX, bbox.minY)
-                    entry.box.Visible = showBoxes
-                    if labelStr then
-                        entry.text.Text = labelStr
-                        entry.text.Position = Vector2.new(bbox.minX + (bbox.maxX - bbox.minX)/2, bbox.maxY + 5)
-                        entry.text.Visible = true
-                    else
-                        entry.text.Visible = false
-                    end
-                    if showHealth and hTxt ~= "" then
+                    local dist = math.floor((App.State.Camera.CFrame.Position - cf.Position).Magnitude)
+                    entry.text.Text = model.Name .. "  |  " .. dist .. "m"
+                    entry.text.Position = Vector2.new(bbox.minX + (bbox.maxX - bbox.minX)/2, bbox.maxY + 5)
+                    entry.text.Visible = true
+                    if hTxt ~= "" then
                         entry.healthText.Text = hTxt
                         entry.healthText.Position = Vector2.new(bbox.minX + (bbox.maxX - bbox.minX)/2, bbox.minY - 17)
                         entry.healthText.Visible = true
@@ -12310,16 +11430,12 @@ local function updateEntityEspGroup(cam, cacheList, drawingsList, color, boxScal
                         entry.healthText.Visible = false
                     end
                 else
-                    entry.box.Visible = false
                     if bbox.centerOnScreen then
-                        if labelStr then
-                            entry.text.Text = labelStr
-                            entry.text.Position = Vector2.new(bbox.centerPos.X, bbox.centerPos.Y)
-                            entry.text.Visible = true
-                        else
-                            entry.text.Visible = false
-                        end
-                        if showHealth and hTxt ~= "" then
+                        local dist = math.floor((App.State.Camera.CFrame.Position - cf.Position).Magnitude)
+                        entry.text.Text = model.Name .. "  |  " .. dist .. "m"
+                        entry.text.Position = Vector2.new(bbox.centerPos.X, bbox.centerPos.Y)
+                        entry.text.Visible = true
+                        if hTxt ~= "" then
                             entry.healthText.Text = hTxt
                             entry.healthText.Position = Vector2.new(bbox.centerPos.X, bbox.centerPos.Y - 17)
                             entry.healthText.Visible = true
@@ -12339,14 +11455,15 @@ local function updateEntityEspGroup(cam, cacheList, drawingsList, color, boxScal
                 entry.healthText.Visible = false
             end
         end)
-        if not okEnt then
-            queueEspFadeOut({ entry.box, entry.text, entry.healthText, entry.tracer }, entry.chams)
-            drawingsList[model] = nil
-        end
     end
     for m, e in pairs(drawingsList) do
         if not seen[m] then
-            queueEspFadeOut({ e.box, e.text, e.healthText, e.tracer }, e.chams)
+            pcall(function()
+                App.Drawing.safeRemove(e.box)
+                App.Drawing.safeRemove(e.text)
+                if e.healthText then App.Drawing.safeRemove(e.healthText) end
+                if e.chams then e.chams:Destroy() end
+            end)
             drawingsList[m] = nil
         end
     end
@@ -12363,91 +11480,19 @@ modScope:trackConn(App.Services.Players.PlayerRemoving:Connect(function(plr)
         App.Drawing.safeRemove(App.State.tracerObjects[plr])
         App.State.tracerObjects[plr] = nil
     end
-    if App.State.execState and App.State.execState.r6Cache then
-        App.State.execState.r6Cache[plr] = nil
-    end
 end))
-
-local fadingEspEntries = {}
-local function queueEspFadeOut(drawObjs, chamObj)
-    local entries = {}
-    for _, obj in ipairs(drawObjs or {}) do
-        if obj then
-            local okVis, isVis = pcall(function() return obj.Visible end)
-            local okTr, curTr = pcall(function() return obj.Transparency end)
-            if okVis and isVis then
-                table.insert(entries, { obj = obj, startTrans = (okTr and type(curTr) == "number" and curTr > 0) and curTr or 1 })
-            else
-                App.Drawing.safeRemove(obj)
-            end
-        end
-    end
-    local chamStartFill, chamStartOutline = 0.5, 0
-    local keepCham = false
-    if chamObj then
-        local okEn, en = pcall(function() return chamObj.Enabled end)
-        if okEn and en then
-            keepCham = true
-            local okF, fT = pcall(function() return chamObj.FillTransparency end)
-            local okO, oT = pcall(function() return chamObj.OutlineTransparency end)
-            if okF and type(fT) == "number" then chamStartFill = fT end
-            if okO and type(oT) == "number" then chamStartOutline = oT end
-        else
-            pcall(function() chamObj:Destroy() end)
-            chamObj = nil
-        end
-    end
-    if #entries == 0 and not keepCham then return end
-    table.insert(fadingEspEntries, {
-        objs = entries,
-        chams = keepCham and chamObj or nil,
-        chamStartFill = chamStartFill,
-        chamStartOutline = chamStartOutline,
-        startedAt = tick(),
-        duration = 0.35
-    })
-end
 
 local espBindId = "ESP_MainLoop_" .. App.Services.HttpService:GenerateGUID(false)
 local espMainConn = {}
 function espMainConn:Disconnect()
     pcall(function() App.Services.RunService:UnbindFromRenderStep(espBindId) end)
-    for _, item in ipairs(fadingEspEntries) do
-        for _, rec in ipairs(item.objs) do App.Drawing.safeRemove(rec.obj or rec) end
-        if item.chams then pcall(function() item.chams:Destroy() end) end
-    end
-    table.clear(fadingEspEntries)
 end
 modScope:trackConn(espMainConn)
 modScope:trackRenderStep(espBindId)
-    App.Services.RunService:BindToRenderStep(espBindId, Enum.RenderPriority.Last.Value + 5001, function()
+    App.Services.RunService:BindToRenderStep(espBindId, Enum.RenderPriority.Last.Value + 51, function()
     if not App.State.isScriptActive then return end
     App.State.Camera = workspace.CurrentCamera
     if not App.State.Camera then return end
-    local nowFade = tick()
-    for i = #fadingEspEntries, 1, -1 do
-        local item = fadingEspEntries[i]
-        local alpha = 1 - math.clamp((nowFade - item.startedAt) / item.duration, 0, 1)
-        if alpha <= 0 then
-            for _, rec in ipairs(item.objs) do App.Drawing.safeRemove(rec.obj or rec) end
-            if item.chams then pcall(function() item.chams:Destroy() end) end
-            table.remove(fadingEspEntries, i)
-        else
-            for _, rec in ipairs(item.objs) do
-                local obj = rec.obj or rec
-                local startT = rec.startTrans or 1
-                pcall(function() if obj and obj.Visible then obj.Transparency = startT * alpha end end)
-            end
-            if item.chams then
-                pcall(function()
-                    if item.chams.Enabled then
-                        item.chams.FillTransparency = 1 - ((1 - (item.chamStartFill or 0.5)) * alpha)
-                        item.chams.OutlineTransparency = 1 - ((1 - (item.chamStartOutline or 0)) * alpha)
-                    end
-                end)
-            end
-        end
-    end
     if App.State.execState.isMobile then
         local nowEsp = tick()
         if nowEsp - App.State.execState.lastMobileEsp < 0.033 then return end
@@ -12463,9 +11508,6 @@ modScope:trackRenderStep(espBindId)
         for _, player in ipairs(App.Services.Players:GetPlayers()) do
             if player == App.State.LocalPlayer then continue end
             if not App.State.espObjects[player] then
-                local pChar = player.Character
-                local pHum = pChar and pChar:FindFirstChild("Humanoid")
-                if not pHum or pHum.Health <= 0.05 then continue end
                 App.State.espObjects[player] = {
                     box = App.Drawing.createDrawing("Square", {Thickness = 1.5, Visible = false}),
                     health = App.Drawing.createDrawing("Text", {Center = true, Size = 13, Font = 2, Color = Color3.fromRGB(100, 255, 100), Outline = true, OutlineColor = Color3.new(0, 0, 0), Visible = false}),
@@ -12484,23 +11526,9 @@ modScope:trackRenderStep(espBindId)
 
             local isHiddenByVehicle = false
             if App.State.settings.vehicleEsp and char and char:FindFirstChild("Humanoid") and char.Humanoid.SeatPart then
-                local seatPart = char.Humanoid.SeatPart
-                local vCat = App.State.vehicleCategories and App.State.vehicleCategories[seatPart] or "vehicle"
-                local vTypes = App.State.settings.vehicleEspTypes
-                local vTypeEnabled = type(vTypes) ~= "table" or vTypes[vCat] ~= false
-                local modelSet = vTypeEnabled and App.State.vehicleModelSet or nil
-                if modelSet then
-                    local curMdl = seatPart:FindFirstAncestorOfClass("Model")
-                    while curMdl and curMdl ~= workspace do
-                        if modelSet[curMdl] then
-                            local lowerName = string.lower(curMdl.Name)
-                            if lowerName ~= "ejectiongroup_pilotseat" and not string.find(lowerName, "dronecontroller", 1, true) then
-                                isHiddenByVehicle = true
-                            end
-                            break
-                        end
-                        curMdl = curMdl:FindFirstAncestorOfClass("Model")
-                    end
+                local seatMdl = char.Humanoid.SeatPart:FindFirstAncestorOfClass("Model")
+                if not (seatMdl and string.lower(seatMdl.Name) == "ejectiongroup_pilotseat") then
+                    isHiddenByVehicle = true
                 end
             end
 
@@ -12513,7 +11541,7 @@ modScope:trackRenderStep(espBindId)
                 and rPos.Z >= 16 and rPos.Z <= 52
                 and rPos.Y >= -300 and rPos.Y <= -230
 
-            if withinMaxDist and not inHiddenEspZone and rPart and char:FindFirstChild("Head") and char:FindFirstChild("Humanoid") and char.Humanoid.Health > 0.05 and (not App.State.settings.teamCheck or App.State.LocalPlayer.Team == nil or player.Team ~= App.State.LocalPlayer.Team) and (player.Team == nil or string.lower(player.Team.Name) ~= "loading") then
+            if withinMaxDist and not inHiddenEspZone and rPart and char:FindFirstChild("Head") and char:FindFirstChild("Humanoid") and char.Humanoid.Health > 0 and (not App.State.settings.teamCheck or App.State.LocalPlayer.Team == nil or player.Team ~= App.State.LocalPlayer.Team) and (player.Team == nil or string.lower(player.Team.Name) ~= "loading") then
                 local tColor = player.Team and player.Team.TeamColor.Color or Color3.fromRGB(255, 60, 60)
                 local tName = player.Team and player.Team.Name or "No Team"
 
@@ -12620,23 +11648,15 @@ modScope:trackRenderStep(espBindId)
                     esp.chams.Enabled = false
                 end
             else
-                local hum = char and char:FindFirstChild("Humanoid")
-                local humDead = (not char) or (not hum) or hum.Health <= 0.05
-                if humDead then
-                    queueEspFadeOut({ esp.box, esp.health, esp.team, esp.name, esp.weapon, esp.dist, tracer }, esp.chams)
-                    App.State.espObjects[player] = nil
-                    App.State.tracerObjects[player] = nil
-                else
-                    esp.box.Visible = false
-                    esp.health.Visible = false
-                    esp.team.Visible = false
-                    esp.name.Visible = false
-                    esp.weapon.Visible = false
-                    esp.dist.Visible = false
-                    esp.chams.Adornee = nil
-                    esp.chams.Enabled = false
-                    tracer.Visible = false
-                end
+                esp.box.Visible = false
+                esp.health.Visible = false
+                esp.team.Visible = false
+                esp.name.Visible = false
+                esp.weapon.Visible = false
+                esp.dist.Visible = false
+                esp.chams.Adornee = nil
+                esp.chams.Enabled = false
+                tracer.Visible = false
             end
         end
         if App.State.settings.chams and #chamCandidates > 0 then
@@ -12697,152 +11717,73 @@ modScope:trackRenderStep(espBindId)
                 if seat and seat.Parent then
                     vseen[seat] = true
                     local vd = App.State.vehicleDrawings[seat]
-                    if not vd then
-                        local vMdl = seat:FindFirstAncestorOfClass("Model")
-                        local vAlive = App.Features.checkEntityHealth(vMdl)
-                        if not vAlive then continue end
+                    if not vd then 
                         local vCham = App.Drawing.createCham(Color3.fromRGB(150, 150, 255))
                         vd = { 
                             box = App.Drawing.createDrawing("Square", {Thickness = 1.5, Color = Color3.fromRGB(150, 150, 255), Filled = false, Visible = false}), 
                             text = App.Drawing.createDrawing("Text", {Center = true, Size = 14, Font = 2, Color = Color3.fromRGB(150, 150, 255), Outline = true, OutlineColor = Color3.new(0, 0, 0), Visible = false}),
                             healthText = App.Drawing.createDrawing("Text", {Center = true, Size = 14, Font = 2, Color = Color3.fromRGB(100, 255, 100), Outline = true, OutlineColor = Color3.new(0, 0, 0), Visible = false}),
                             occText = App.Drawing.createDrawing("Text", {Center = true, Size = 13, Font = 2, Color = Color3.fromRGB(200, 200, 200), Outline = true, OutlineColor = Color3.new(0, 0, 0), Visible = false}),
-                            tracer = App.Drawing.createDrawing("Line", {Thickness = 1.5, Color = Color3.fromRGB(150, 150, 255), Visible = false}),
                             chams = vCham
                         } 
                     App.State.vehicleDrawings[seat] = vd
                     end
-                    local okVeh = pcall(function()
-                        local vCat = App.State.vehicleCategories and App.State.vehicleCategories[seat] or "vehicle"
-                        local vTypes = App.State.settings.vehicleEspTypes
-                        if type(vTypes) == "table" and vTypes[vCat] == false then
-                            vd.box.Visible = false
-                            vd.text.Visible = false
-                            vd.healthText.Visible = false
-                            vd.occText.Visible = false
-                            if vd.tracer then vd.tracer.Visible = false end
-                            vd.chams.Adornee = nil
-                            vd.chams.Enabled = false
-                            return
-                        end
-
+                    pcall(function()
                         local model = seat:FindFirstAncestorOfClass("Model")
-                        if not model or not model.Parent then
-                            queueEspFadeOut({ vd.box, vd.text, vd.healthText, vd.occText, vd.tracer }, vd.chams)
-                            App.State.vehicleDrawings[seat] = nil
-                            return
-                        end
-                        local isAlive, currentHp, hasHealth = App.Features.checkEntityHealth(model)
-                        if not isAlive then
-                            queueEspFadeOut({ vd.box, vd.text, vd.healthText, vd.occText, vd.tracer }, vd.chams)
-                            App.State.vehicleDrawings[seat] = nil
-                            return
-                        end
                         local cf, size = seat.CFrame, seat.Size
-                        local name = model.Name or "Vehicle"
-                        local mData = App.Features.getEntityData(model)
-                        if mData and mData.anchor and mData.anchor.Parent then
-                            cf = mData.anchor.CFrame * mData.offset
-                            size = mData.size
-                        else
-                            cf, size = model:GetBoundingBox()
-                        end
-                        if cf.Position ~= cf.Position or size.Magnitude <= 0 then
-                            queueEspFadeOut({ vd.box, vd.text, vd.healthText, vd.occText, vd.tracer }, vd.chams)
-                            App.State.vehicleDrawings[seat] = nil
-                            return
-                        end
-
-                        if not App.State.settings.showTeamVehicles and App.Features.isFriendlyVehicle(model) then
-                            vd.box.Visible = false
-                            vd.text.Visible = false
-                            vd.healthText.Visible = false
-                            vd.occText.Visible = false
-                            if vd.tracer then vd.tracer.Visible = false end
-                            vd.chams.Adornee = nil
-                            vd.chams.Enabled = false
-                            return
+                        local name = "Vehicle"
+                        if model then 
+                            local mData = App.Features.getEntityData(model)
+                            if mData and mData.anchor then
+                                cf = mData.anchor.CFrame * mData.offset
+                                size = mData.size
+                            else
+                                cf, size = model:GetBoundingBox()
+                            end
+                            name = model.Name 
                         end
                         
-                        local showBoxes = App.State.settings.espBoxes
-                        local showNames = App.State.settings.espNames
-                        local showDist = App.State.settings.espDist
-                        local showHealth = App.State.settings.espHealth
-                        local showTeams = App.State.settings.espTeams
-                        local teamsWhite = App.State.settings.espTeamsWhite
-                        local showChams = App.State.settings.chams
-                        local showTracers = App.State.settings.tracers
+                        local isAlive, currentHp, hasHealth = App.Features.checkEntityHealth(model)
 
+                        if not isAlive or (not App.State.settings.showTeamVehicles and App.Features.isFriendlyVehicle(model)) then
+                            vd.box.Visible = false
+                            vd.text.Visible = false
+                            vd.healthText.Visible = false
+                            vd.occText.Visible = false
+                            vd.chams.Adornee = nil
+                            vd.chams.Enabled = false
+                            return 
+                        end
+                        
                         local hTxt = ""
                         if hasHealth then hTxt = math.floor(currentHp) .. " HP" end
 
-                        local occupantName = ""
-                        local occColor = Color3.fromRGB(200, 200, 200)
+                        local occupantName = "Empty"
                         if seat.Occupant then
                             local occChar = seat.Occupant.Parent
                             local occPlr = App.Services.Players:GetPlayerFromCharacter(occChar)
                             if occPlr then
                                 local tName = occPlr.Team and occPlr.Team.Name or "No Team"
-                                local tColor = occPlr.Team and occPlr.Team.TeamColor.Color or Color3.fromRGB(200, 200, 200)
-                                if showNames and showTeams then
-                                    occupantName = occPlr.Name .. "  |  " .. tName
-                                    occColor = teamsWhite and Color3.fromRGB(200, 200, 200) or tColor
-                                elseif showNames then
-                                    occupantName = occPlr.Name
-                                elseif showTeams then
-                                    occupantName = tName
-                                    occColor = teamsWhite and Color3.fromRGB(200, 200, 200) or tColor
-                                end
-                            elseif showNames then
-                                occupantName = "Empty"
+                                occupantName = occPlr.Name .. "  |  " .. tName
                             end
-                        elseif showNames then
-                            occupantName = "Empty"
-                        end
-
-                        local c2d, onC = App.State.Camera:WorldToViewportPoint(cf.Position)
-                        if showTracers and vd.tracer and onC and c2d.Z > 0 then
-                            vd.tracer.From = Vector2.new(App.State.Camera.ViewportSize.X / 2, App.State.Camera.ViewportSize.Y)
-                            vd.tracer.To = Vector2.new(c2d.X, c2d.Y)
-                            vd.tracer.Visible = true
-                        elseif vd.tracer then
-                            vd.tracer.Visible = false
                         end
 
                         local bbox = App.Features.get2DBoundingBox(cf, size, 0.65)
                         if bbox then
-                            if showChams then
-                                vd.chams.Adornee = model
-                                vd.chams.Enabled = true
-                            else
-                                vd.chams.Adornee = nil
-                                vd.chams.Enabled = false
-                            end
-
-                            local dist = math.floor((App.State.Camera.CFrame.Position - cf.Position).Magnitude)
-                            local labelStr = nil
-                            if showNames and showDist then
-                                labelStr = name .. "  |  " .. dist .. "m"
-                            elseif showNames then
-                                labelStr = name
-                            elseif showDist then
-                                labelStr = dist .. "m"
-                            end
+                            vd.chams.Adornee = model
+                            vd.chams.Enabled = true
+                            vd.box.Visible = false
                             
                             if bbox.allInFront then
                                 vd.box.Size = Vector2.new(bbox.maxX - bbox.minX, bbox.maxY - bbox.minY)
                                 vd.box.Position = Vector2.new(bbox.minX, bbox.minY)
-                                vd.box.Visible = showBoxes
                                 
-                                if labelStr then
-                                    vd.text.Text = labelStr
-                                    vd.text.Position = Vector2.new(bbox.minX + (bbox.maxX - bbox.minX)/2, bbox.maxY + 5)
-                                    vd.text.Visible = true
-                                else
-                                    vd.text.Visible = false
-                                end
+                                local dist = math.floor((App.State.Camera.CFrame.Position - cf.Position).Magnitude)
+                                vd.text.Text = "" .. name .. "  |  " .. dist .. "m"
+                                vd.text.Position = Vector2.new(bbox.minX + (bbox.maxX - bbox.minX)/2, bbox.maxY + 5)
+                                vd.text.Visible = true
                                 
-                                if showHealth and hTxt ~= "" then
+                                if hTxt ~= "" then
                                     vd.healthText.Text = hTxt
                                     vd.healthText.Position = Vector2.new(bbox.minX + (bbox.maxX - bbox.minX)/2, bbox.minY - 17)
                                     vd.healthText.Visible = true
@@ -12852,24 +11793,19 @@ modScope:trackRenderStep(espBindId)
 
                                 if occupantName ~= "" then
                                     vd.occText.Text = occupantName
-                                    vd.occText.Color = occColor
-                                    vd.occText.Position = Vector2.new(bbox.minX + (bbox.maxX - bbox.minX)/2, labelStr and (bbox.maxY + 18) or (bbox.maxY + 5))
+                                    vd.occText.Position = Vector2.new(bbox.minX + (bbox.maxX - bbox.minX)/2, bbox.maxY + 18)
                                     vd.occText.Visible = true
                                 else
                                     vd.occText.Visible = false
                                 end
                             else
-                                vd.box.Visible = false
                                 if bbox.centerOnScreen then
-                                    if labelStr then
-                                        vd.text.Text = labelStr
-                                        vd.text.Position = Vector2.new(bbox.centerPos.X, bbox.centerPos.Y)
-                                        vd.text.Visible = true
-                                    else
-                                        vd.text.Visible = false
-                                    end
+                                    local dist = math.floor((App.State.Camera.CFrame.Position - cf.Position).Magnitude)
+                                    vd.text.Text = "" .. name .. "  |  " .. dist .. "m"
+                                    vd.text.Position = Vector2.new(bbox.centerPos.X, bbox.centerPos.Y)
+                                    vd.text.Visible = true
                                     
-                                    if showHealth and hTxt ~= "" then
+                                    if hTxt ~= "" then
                                         vd.healthText.Text = hTxt
                                         vd.healthText.Position = Vector2.new(bbox.centerPos.X, bbox.centerPos.Y - 17)
                                         vd.healthText.Visible = true
@@ -12879,8 +11815,7 @@ modScope:trackRenderStep(espBindId)
 
                                     if occupantName ~= "" then
                                         vd.occText.Text = occupantName
-                                        vd.occText.Color = occColor
-                                        vd.occText.Position = Vector2.new(bbox.centerPos.X, labelStr and (bbox.centerPos.Y + 13) or bbox.centerPos.Y)
+                                        vd.occText.Position = Vector2.new(bbox.centerPos.X, bbox.centerPos.Y + 13)
                                         vd.occText.Visible = true
                                     else
                                         vd.occText.Visible = false
@@ -12892,7 +11827,7 @@ modScope:trackRenderStep(espBindId)
                                 end
                             end
                         else
-                            vd.chams.Adornee = nil
+                        	vd.chams.Adornee = nil
                             vd.chams.Enabled = false
                             vd.box.Visible = false
                             vd.text.Visible = false
@@ -12900,29 +11835,19 @@ modScope:trackRenderStep(espBindId)
                             vd.occText.Visible = false
                         end
                     end)
-                    if not okVeh then
-                        queueEspFadeOut({ vd.box, vd.text, vd.healthText, vd.occText, vd.tracer }, vd.chams)
-                        App.State.vehicleDrawings[seat] = nil
-                    end
                 end
             end
             for s2, e in pairs(App.State.vehicleDrawings) do
                 if not vseen[s2] then
-                    queueEspFadeOut({ e.box, e.text, e.healthText, e.occText, e.tracer }, e.chams)
+                    pcall(function()
+                        App.Drawing.safeRemove(e.box)
+                        App.Drawing.safeRemove(e.text)
+                        App.Drawing.safeRemove(e.healthText)
+                        App.Drawing.safeRemove(e.occText)
+                        if e.chams then e.chams:Destroy() end
+                    end)
                     App.State.vehicleDrawings[s2] = nil
                 end
-            end
-        elseif next(App.State.vehicleDrawings) ~= nil then
-            for s2, e in pairs(App.State.vehicleDrawings) do
-                pcall(function()
-                    App.Drawing.safeRemove(e.box)
-                    App.Drawing.safeRemove(e.text)
-                    App.Drawing.safeRemove(e.healthText)
-                    App.Drawing.safeRemove(e.occText)
-                    if e.tracer then App.Drawing.safeRemove(e.tracer) end
-                    if e.chams then e.chams:Destroy() end
-                end)
-                App.State.vehicleDrawings[s2] = nil
             end
         end
 
@@ -13083,110 +12008,6 @@ local function findCollectorPromptPart()
     return part, prompt
 end
 
-local function getTurnInCFrame()
-    local part = select(1, findCollectorPromptPart())
-    if part then
-        return CFrame.new(part.Position.X, 120.5, part.Position.Z)
-    end
-    local sp = App.State.baseSpawnCFrame
-    if sp then
-        return CFrame.new(sp.Position.X + 306, 120.5, sp.Position.Z + 41)
-    end
-    return App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame() or nil
-end
-
-local function showTurnInCountdown(settingKey, labelWord, getCarryUntil)
-    local parent = App.UI and App.UI.NotifGui
-    if not parent or not parent.Parent then return end
-    local cardName = "TurnInCountdown_" .. tostring(settingKey)
-    if parent:FindFirstChild(cardName) then return end
-    local TS = App.Services.TweenService
-    local card = Instance.new("Frame", parent)
-    card.Name = cardName
-    card.Size = UDim2.new(0, 260, 0, 34)
-    card.AnchorPoint = Vector2.new(0.5, 0)
-    card.Position = UDim2.new(0.5, 0, 0, -56)
-    card.BackgroundColor3 = App.UI.Theme.PanelBG
-    card.BackgroundTransparency = 0.08
-    card.ZIndex = 50
-    Instance.new("UICorner", card).CornerRadius = UDim.new(0, 6)
-    local st = Instance.new("UIStroke", card)
-    st.Color = App.UI.Theme.Border
-    st.Thickness = 1
-    local lbl = Instance.new("TextLabel", card)
-    lbl.Size = UDim2.new(1, -16, 1, 0)
-    lbl.Position = UDim2.new(0, 8, 0, 0)
-    lbl.BackgroundTransparency = 1
-    lbl.TextColor3 = App.UI.Theme.TextMain
-    lbl.Font = Enum.Font.GothamBold
-    lbl.TextSize = 12
-    lbl.ZIndex = 51
-    lbl.Text = ""
-    TS:Create(card, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Position = UDim2.new(0.5, 0, 0, 12)}):Play()
-
-    local function closeCard()
-        if not card.Parent then return end
-        local tw = TS:Create(card, TweenInfo.new(0.3, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {Position = UDim2.new(0.5, 0, 0, -56), BackgroundTransparency = 1})
-        TS:Create(lbl, TweenInfo.new(0.2), {TextTransparency = 1}):Play()
-        TS:Create(st, TweenInfo.new(0.2), {Transparency = 1}):Play()
-        tw:Play()
-        tw.Completed:Connect(function() pcall(function() card:Destroy() end) end)
-    end
-
-    task.spawn(function()
-        local finished = false
-        while App.State.isScriptActive and isCurrentGen() and card.Parent do
-            local remaining = getCarryUntil() - tick()
-            if remaining <= 0 then finished = true; break end
-            if App.State.settings[settingKey] then
-                lbl.Text = string.format("Turning in %s in %ds", labelWord, math.ceil(remaining))
-            else
-                lbl.Text = string.format("You can turn in %s in %ds", labelWord, math.ceil(remaining))
-            end
-            task.wait(0.2)
-        end
-        if finished and App.State.isScriptActive and isCurrentGen() and card.Parent then
-            lbl.Text = string.format("You can turn in %s now", labelWord)
-            task.wait(2)
-        end
-        closeCard()
-    end)
-end
-
-local farmNoFallOwners = {}
-local farmPrevNoFall = nil
-local function setFarmNoFall(ownerKey, active)
-    if active then
-        if not farmNoFallOwners[ownerKey] then
-            local wasEmpty = next(farmNoFallOwners) == nil
-            farmNoFallOwners[ownerKey] = true
-            if wasEmpty then
-                farmPrevNoFall = App.State.settings.noFallDmg == true
-                if not farmPrevNoFall and App.Features and App.Features.updateNoFallDmgState then
-                    pcall(App.Features.updateNoFallDmgState, true)
-                    if App.State.uiUpdaters and App.State.uiUpdaters.noFallDmg then
-                        pcall(App.State.uiUpdaters.noFallDmg, true)
-                    end
-                end
-            end
-        end
-    else
-        if farmNoFallOwners[ownerKey] then
-            farmNoFallOwners[ownerKey] = nil
-            if next(farmNoFallOwners) == nil then
-                local restoreVal = (farmPrevNoFall == true)
-                farmPrevNoFall = nil
-                if App.Features and App.Features.updateNoFallDmgState then
-                    pcall(App.Features.updateNoFallDmgState, restoreVal)
-                    if App.State.uiUpdaters and App.State.uiUpdaters.noFallDmg then
-                        pcall(App.State.uiUpdaters.noFallDmg, restoreVal)
-                    end
-                end
-            end
-        end
-    end
-end
-
 local function isPartStationary(part)
     if not part or not part.Parent then return false end
     local p1 = part.Position
@@ -13195,81 +12016,6 @@ local function isPartStationary(part)
     local moved = (part.Position - p1).Magnitude
     local vel = part.AssemblyLinearVelocity and part.AssemblyLinearVelocity.Magnitude or 0
     return moved < 0.25 and vel < 0.5
-end
-
-do
-    -- Арбитр очереди auto-режимов: все включены одновременно, действует один за раз.
-    -- Приоритет: oil > crates > airdrop > build(покупка) > drones > build(сбор денег)
-    local S = App.State
-    local ORDER = { "autoOil", "autoCrates", "autoAirdrop", "buildBuy", "autoDrones", "buildCollect" }
-    local OWNER_KEY = { buildBuy = "autoBuild", buildCollect = "autoBuild" }
-    local Arb = { turn = nil, turnSince = 0, acted = {} }
-    App.Features.Arbiter = Arb
-
-    local function isEnabled(name)
-        local st = S.settings
-        if name == "buildBuy" or name == "buildCollect" then return st.autoBuild == true end
-        if name == "autoDrones" then return st.autoDrones == true and S.droneWarningAck == true end
-        return st[name] == true
-    end
-    local function indexOf(name)
-        for i, n in ipairs(ORDER) do if n == name then return i end end
-        return nil
-    end
-    local function firstEnabled()
-        for _, n in ipairs(ORDER) do if isEnabled(n) then return n end end
-        return nil
-    end
-    local function nextEnabledAfter(name)
-        local idx = indexOf(name) or 0
-        for step = 1, #ORDER do
-            local n = ORDER[((idx - 1 + step) % #ORDER) + 1]
-            if isEnabled(n) then return n end
-        end
-        return nil
-    end
-    local function setTurn(n)
-        Arb.turn = n
-        Arb.turnSince = tick()
-    end
-    local function refresh()
-        if S.autofarmOwner ~= nil then return end
-        local t = Arb.turn
-        if t == nil or not isEnabled(t) then
-            setTurn(firstEnabled())
-        elseif (tick() - Arb.turnSince) > 3 then
-            setTurn(nextEnabledAfter(t)) -- держатель очереди завис: пропускаем
-        end
-    end
-
-    -- true = сейчас не твоя очередь (или телепортом владеет другой режим)
-    function Arb.blocked(me)
-        local key = OWNER_KEY[me] or me
-        local o = S.autofarmOwner
-        if o ~= nil then return o ~= key end
-        if not isEnabled(me) then return false end
-        refresh()
-        return Arb.turn ~= me
-    end
-    -- занять телепорт (начало реальных действий)
-    function Arb.take(me)
-        S.autofarmOwner = OWNER_KEY[me] or me
-        Arb.acted[me] = true
-    end
-    -- конец итерации: если действовал, очередь начинается заново с высшего приоритета, иначе идёт дальше
-    function Arb.done(me)
-        if Arb.turn ~= me then return end
-        if S.autofarmOwner ~= nil then return end
-        local acted = Arb.acted[me]
-        Arb.acted[me] = nil
-        setTurn(acted and firstEnabled() or nextEnabledAfter(me))
-    end
-    -- передать очередь дальше, если она у роли, которая сейчас не может работать
-    function Arb.pass(name)
-        if Arb.turn == name and S.autofarmOwner == nil then
-            setTurn(nextEnabledAfter(name))
-        end
-    end
 end
 
 modScope:trackTask(spawnSupervised("autofarm#1", function()
@@ -13294,7 +12040,6 @@ modScope:trackTask(spawnSupervised("autofarm#1", function()
     local wasAutoBuild = false
     local originalBuildPos = nil
     App.Features.farmRestore.build = function()
-        if App.State.autofarmOwner == "autoBuild" then App.State.autofarmOwner = nil end
         if wasAutoBuild then
             local char = App.State.LocalPlayer.Character
             local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -13372,13 +12117,7 @@ modScope:trackTask(spawnSupervised("autofarm#1", function()
             end
             
             local hrp = App.State.LocalPlayer.Character and App.State.LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-            local Arb = App.Features.Arbiter
-            local role = (#affordable > 0) and "buildBuy" or "buildCollect"
-            Arb.pass(role == "buildBuy" and "buildCollect" or "buildBuy")
-            if hrp and Arb.blocked(role) then
-                task.wait(0.1)
-            elseif hrp then
-                if role == "buildBuy" then Arb.take(role) end
+            if hrp then
                 if #affordable > 0 then
                     table.sort(affordable, function(a, b)
                         if a.isRebirth and not b.isRebirth then return true end
@@ -13398,8 +12137,6 @@ modScope:trackTask(spawnSupervised("autofarm#1", function()
                             end
                         end
                     end
-                    if App.State.autofarmOwner == "autoBuild" then App.State.autofarmOwner = nil end
-                    Arb.done(role)
                 else
                     local cashPart = App.State.getCashGiverPart and App.State.getCashGiverPart()
                     if cashPart then
@@ -13408,12 +12145,10 @@ modScope:trackTask(spawnSupervised("autofarm#1", function()
                             hrp.AssemblyLinearVelocity = Vector3.zero
                         end
                     end
-                    Arb.done(role)
                     task.wait(1)
                 end
             end
         else
-            if App.State.autofarmOwner == "autoBuild" then App.State.autofarmOwner = nil end
             if wasAutoBuild then
                 local char = App.State.LocalPlayer.Character
                 local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -13432,10 +12167,7 @@ modScope:trackTask(spawnSupervised("autofarm#2", function()
     local wasAutoCrates = false
     local firstCrateTurnIn = true
     local originalPos = nil
-    local cratesCarryUntil = 0
-    local cratePickedFromOutside = true
     App.Features.farmRestore.crates = function()
-        setFarmNoFall("autoCrates", false)
         if App.State.autofarmOwner == "autoCrates" then App.State.autofarmOwner = nil end
         if App.State.activeCollectibleOwner == "autoCrates" then App.State.activeCollectibleOwner = nil end
         if wasAutoCrates then
@@ -13458,11 +12190,14 @@ modScope:trackTask(spawnSupervised("autofarm#2", function()
         if hrp and hum and hum.Health > 0 and isCarryingCollectible(char) and isCurrentGen() then
             App.State.isFinishingCollectible = true
             pcall(function()
-                local targetCFrame = getTurnInCFrame()
+                local part, turnPrompt = findCollectorPromptPart()
+                local targetCFrame = (part and (part.CFrame + Vector3.new(0, 3, 0))) or App.State.baseSpawnCFrame or (App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame())
                 if targetCFrame then
-                    hrp.CFrame = targetCFrame
-                    hrp.AssemblyLinearVelocity = Vector3.zero
-                    local arrived = true
+                    local arrived = App.State.execState.tweenUnderground(hrp, targetCFrame, function()
+                        local c = App.State.LocalPlayer and App.State.LocalPlayer.Character
+                        local h = c and c:FindFirstChildOfClass("Humanoid")
+                        return isCurrentGen() and c ~= nil and h ~= nil and h.Health > 0 and isCarryingCollectible(c)
+                    end)
                     if arrived and isCurrentGen() then
                         hrp.AssemblyLinearVelocity = Vector3.zero
                         local waitArrive = tick()
@@ -13487,16 +12222,15 @@ modScope:trackTask(spawnSupervised("autofarm#2", function()
     end
 
     while isCurrentGen() do
-        if App.State.isFinishingCollectible or App.Features.Arbiter.blocked("autoCrates") then
+        if App.State.isFinishingCollectible or (App.State.autofarmOwner ~= nil and App.State.autofarmOwner ~= "autoCrates") then
             task.wait(0.1)
             continue
         end
-        if App.State.settings.autoCrates and App.State.baseSpawnCapturedExact and (App.State.LocalPlayer.Team == nil or string.lower(App.State.LocalPlayer.Team.Name) ~= "loading") then
+        if App.State.settings.autoCrates and (App.State.LocalPlayer.Team == nil or string.lower(App.State.LocalPlayer.Team.Name) ~= "loading") then
             local char = App.State.LocalPlayer.Character
             local hrp = char and char:FindFirstChild("HumanoidRootPart")
             local hum = char and char:FindFirstChild("Humanoid")
 
-            setFarmNoFall("autoCrates", true)
             if not wasAutoCrates then
                 firstCrateTurnIn = true
                 wasAutoCrates = true
@@ -13511,38 +12245,28 @@ modScope:trackTask(spawnSupervised("autofarm#2", function()
                 end
                 if carrying then
                     if App.State.activeCollectibleOwner == "autoCrates" or App.State.activeCollectibleOwner == nil then
-                        App.Features.Arbiter.take("autoCrates")
+                        App.State.autofarmOwner = "autoCrates"
                     end
-                    local turnInCF = getTurnInCFrame()
-                    if turnInCF then
-                        if cratePickedFromOutside then
-                            local nearCF = turnInCF * CFrame.new(10, 0, 0)
-                            hrp.CFrame = nearCF
+                    local part, turnPrompt = findCollectorPromptPart()
+                    local targetCFrame = (part and (part.CFrame + Vector3.new(0, 3, 0))) or App.State.baseSpawnCFrame or (App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame())
+                    if targetCFrame then
+                        local arrived = App.State.execState.tweenUnderground(hrp, targetCFrame, "autoCrates")
+
+                        if arrived and App.State.isScriptActive and App.State.settings.autoCrates then
                             hrp.AssemblyLinearVelocity = Vector3.zero
-                            if cratesCarryUntil <= tick() then
-                                cratesCarryUntil = tick() + 20
+                            
+                            if firstCrateTurnIn then
+                                task.wait(0.2)
+                                firstCrateTurnIn = false
+                            else
+                                local waitTime = tick()
+                                while tick() - waitTime < 1.5 and App.State.settings.autoCrates and App.State.isScriptActive and isCurrentGen() do task.wait(0.1) end
                             end
-                            showTurnInCountdown("autoCrates", "crates", function() return cratesCarryUntil end)
-                            while tick() < cratesCarryUntil and App.State.settings.autoCrates and App.State.isScriptActive and isCurrentGen() and isCarryingCollectible(char) do
-                                hrp.AssemblyLinearVelocity = Vector3.zero
-                                task.wait(0.1)
-                            end
-                            if App.State.settings.autoCrates and isCurrentGen() and isCarryingCollectible(char) then
-                                hrp.CFrame = nearCF
-                                hrp.AssemblyLinearVelocity = Vector3.zero
-                                App.Services.VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.X, false, game)
-                                task.wait(0.15)
-                                App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.X, false, game)
-                                task.wait(0.25)
-                            end
-                        else
-                            hrp.CFrame = turnInCF
-                            hrp.AssemblyLinearVelocity = Vector3.zero
-                            task.wait(0.15)
+
                             if App.State.settings.autoCrates and isCurrentGen() then
                                 App.Services.VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
                                 local holdTime = tick()
-                                while tick() - holdTime < 3.2 and App.State.settings.autoCrates and App.State.isScriptActive and isCurrentGen() and isCarryingCollectible(char) do task.wait(0.1) end
+                                while tick() - holdTime < 3.2 and App.State.settings.autoCrates and App.State.isScriptActive and isCurrentGen() do task.wait(0.1) end
                                 App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
                             end
                         end
@@ -13551,12 +12275,8 @@ modScope:trackTask(spawnSupervised("autofarm#2", function()
                     local gs = workspace:FindFirstChild("Game Systems")
                     local col = gs and gs:FindFirstChild("Collectibles Workspace")
                     local cratesFolder = col and col:FindFirstChild("PartCrate")
-                    local turnInCFForScan = getTurnInCFrame()
-                    local turnInPosForScan = turnInCFForScan and turnInCFForScan.Position or nil
-                    local targetCrateOutside = nil
-                    local bestDistOutside = math.huge
-                    local targetCrateInside = nil
-                    local bestDistInside = math.huge
+                    local targetCrate = nil
+                    local bestDist = math.huge
                     if cratesFolder then
                         for _, item in ipairs(cratesFolder:GetChildren()) do
                             if item:IsA("Model") and not item:GetAttribute("Disabled") then
@@ -13602,30 +12322,21 @@ modScope:trackTask(spawnSupervised("autofarm#2", function()
                                 
                                 local part = item:FindFirstChild("MainPart") or item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart")
                                 if part then
-                                    local inTurnInZone = turnInPosForScan and (part.Position - turnInPosForScan).Magnitude <= 75
-                                    if inTurnInZone then
+                                    if not isPlayerNearby(part.Position, 200, App.State.LocalPlayer, true, item) then
                                         local dist = (part.Position - hrp.Position).Magnitude
-                                        if dist < bestDistInside then
-                                            bestDistInside = dist
-                                            targetCrateInside = item
-                                        end
-                                    elseif not isPlayerNearby(part.Position, 200, App.State.LocalPlayer, true, item) then
-                                        local dist = (part.Position - hrp.Position).Magnitude
-                                        if dist < bestDistOutside then
-                                            bestDistOutside = dist
-                                            targetCrateOutside = item
+                                        if dist < bestDist then
+                                            bestDist = dist
+                                            targetCrate = item
                                         end
                                     end
                                 end
                             end
                         end
                     end
-                    local targetCrate = targetCrateOutside or targetCrateInside
                     if targetCrate then
-                        cratePickedFromOutside = (targetCrateOutside ~= nil)
                         local part = targetCrate:FindFirstChild("MainPart") or targetCrate.PrimaryPart or targetCrate:FindFirstChildWhichIsA("BasePart")
                         if part and isPartStationary(part) and App.State.settings.autoCrates then
-                            App.Features.Arbiter.take("autoCrates")
+                            App.State.autofarmOwner = "autoCrates"
                             hrp.CFrame = part.CFrame + Vector3.new(0, 3, 0)
                             hrp.AssemblyLinearVelocity = Vector3.zero
                             task.wait(0.1)
@@ -13663,17 +12374,16 @@ modScope:trackTask(spawnSupervised("autofarm#2", function()
                                     App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
                                     local pickedUp = isCarryingCollectible(char) or (not targetCrate.Parent) or (cPrompt and (not cPrompt.Parent or not cPrompt.Enabled))
                                     if pickedUp then
-                                        cratesCarryUntil = cratePickedFromOutside and (tick() + 20) or 0
                                         App.State.activeCollectibleOwner = "autoCrates"
-                                        App.Features.Arbiter.take("autoCrates")
+                                        App.State.autofarmOwner = "autoCrates"
                                     elseif App.State.autofarmOwner == "autoCrates" then
                                         App.State.autofarmOwner = nil
                                     end
                                     if pickedUp and App.State.settings.autoCrates and isCurrentGen() then
-                                        local destCF = getTurnInCFrame()
+                                        local turnPart = select(1, findCollectorPromptPart())
+                                        local destCF = (turnPart and (turnPart.CFrame + Vector3.new(0, 3, 0))) or App.State.baseSpawnCFrame or (App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame())
                                         if destCF then
-                                            hrp.CFrame = cratePickedFromOutside and (destCF * CFrame.new(10, 0, 0)) or destCF
-                                            hrp.AssemblyLinearVelocity = Vector3.zero
+                                            App.State.execState.tweenUnderground(hrp, destCF, "autoCrates")
                                         end
                                     end
                                 elseif App.State.autofarmOwner == "autoCrates" then
@@ -13685,10 +12395,6 @@ modScope:trackTask(spawnSupervised("autofarm#2", function()
                 end
             end
         else
-            if wasAutoCrates and not App.State.settings.autoCrates and App.State.isScriptActive and isCurrentGen() and cratesCarryUntil > tick() then
-                showTurnInCountdown("autoCrates", "crates", function() return cratesCarryUntil end)
-            end
-            setFarmNoFall("autoCrates", false)
             if wasAutoCrates then
                 finishCarriedCollectibleAndReturn(originalPos)
             end
@@ -13696,7 +12402,6 @@ modScope:trackTask(spawnSupervised("autofarm#2", function()
             firstCrateTurnIn = true
             originalPos = nil
         end
-        App.Features.Arbiter.done("autoCrates")
         task.wait(0.1)
     end
 end))
@@ -13705,10 +12410,7 @@ modScope:trackTask(spawnSupervised("autofarm#3", function()
     local wasAutoOil = false
     local firstOilTurnIn = true
     local originalPos = nil
-    local oilCarryUntil = 0
-    local oilPickedFromOutside = true
     App.Features.farmRestore.oil = function()
-        setFarmNoFall("autoOil", false)
         if App.State.autofarmOwner == "autoOil" then App.State.autofarmOwner = nil end
         if App.State.activeCollectibleOwner == "autoOil" then App.State.activeCollectibleOwner = nil end
         if wasAutoOil then
@@ -13731,11 +12433,14 @@ modScope:trackTask(spawnSupervised("autofarm#3", function()
         if hrp and hum and hum.Health > 0 and isCarryingCollectible(char) and isCurrentGen() then
             App.State.isFinishingCollectible = true
             pcall(function()
-                local targetCFrame = getTurnInCFrame()
+                local part, turnPrompt = findCollectorPromptPart()
+                local targetCFrame = (part and (part.CFrame + Vector3.new(0, 3, 0))) or App.State.baseSpawnCFrame or (App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame())
                 if targetCFrame then
-                    hrp.CFrame = targetCFrame
-                    hrp.AssemblyLinearVelocity = Vector3.zero
-                    local arrived = true
+                    local arrived = App.State.execState.tweenUnderground(hrp, targetCFrame, function()
+                        local c = App.State.LocalPlayer and App.State.LocalPlayer.Character
+                        local h = c and c:FindFirstChildOfClass("Humanoid")
+                        return isCurrentGen() and c ~= nil and h ~= nil and h.Health > 0 and isCarryingCollectible(c)
+                    end)
                     if arrived and isCurrentGen() then
                         hrp.AssemblyLinearVelocity = Vector3.zero
                         local waitArrive = tick()
@@ -13760,16 +12465,15 @@ modScope:trackTask(spawnSupervised("autofarm#3", function()
     end
 
     while isCurrentGen() do
-        if App.State.isFinishingCollectible or App.Features.Arbiter.blocked("autoOil") then
+        if App.State.isFinishingCollectible or (App.State.autofarmOwner ~= nil and App.State.autofarmOwner ~= "autoOil") then
             task.wait(0.1)
             continue
         end
-        if App.State.settings.autoOil and App.State.baseSpawnCapturedExact and (App.State.LocalPlayer.Team == nil or string.lower(App.State.LocalPlayer.Team.Name) ~= "loading") then
+        if App.State.settings.autoOil and (App.State.LocalPlayer.Team == nil or string.lower(App.State.LocalPlayer.Team.Name) ~= "loading") then
             local char = App.State.LocalPlayer.Character
             local hrp = char and char:FindFirstChild("HumanoidRootPart")
             local hum = char and char:FindFirstChild("Humanoid")
 
-            setFarmNoFall("autoOil", true)
             if not wasAutoOil then
                 firstOilTurnIn = true
                 wasAutoOil = true
@@ -13784,38 +12488,28 @@ modScope:trackTask(spawnSupervised("autofarm#3", function()
                 end
                 if carrying then
                     if App.State.activeCollectibleOwner == "autoOil" or App.State.activeCollectibleOwner == nil then
-                        App.Features.Arbiter.take("autoOil")
+                        App.State.autofarmOwner = "autoOil"
                     end
-                    local turnInCF = getTurnInCFrame()
-                    if turnInCF then
-                        if oilPickedFromOutside then
-                            local nearCF = turnInCF * CFrame.new(10, 0, 0)
-                            hrp.CFrame = nearCF
+                    local part, turnPrompt = findCollectorPromptPart()
+                    local targetCFrame = (part and (part.CFrame + Vector3.new(0, 3, 0))) or App.State.baseSpawnCFrame or (App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame())
+                    if targetCFrame then
+                        local arrived = App.State.execState.tweenUnderground(hrp, targetCFrame, "autoOil")
+
+                        if arrived and App.State.isScriptActive and App.State.settings.autoOil then
                             hrp.AssemblyLinearVelocity = Vector3.zero
-                            if oilCarryUntil <= tick() then
-                                oilCarryUntil = tick() + 20
+                            
+                            if firstOilTurnIn then
+                                task.wait(0.2)
+                                firstOilTurnIn = false
+                            else
+                                local waitTime = tick()
+                                while tick() - waitTime < 1.5 and App.State.settings.autoOil and App.State.isScriptActive and isCurrentGen() do task.wait(0.1) end
                             end
-                            showTurnInCountdown("autoOil", "oil", function() return oilCarryUntil end)
-                            while tick() < oilCarryUntil and App.State.settings.autoOil and App.State.isScriptActive and isCurrentGen() and isCarryingCollectible(char) do
-                                hrp.AssemblyLinearVelocity = Vector3.zero
-                                task.wait(0.1)
-                            end
-                            if App.State.settings.autoOil and isCurrentGen() and isCarryingCollectible(char) then
-                                hrp.CFrame = nearCF
-                                hrp.AssemblyLinearVelocity = Vector3.zero
-                                App.Services.VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.X, false, game)
-                                task.wait(0.15)
-                                App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.X, false, game)
-                                task.wait(0.25)
-                            end
-                        else
-                            hrp.CFrame = turnInCF
-                            hrp.AssemblyLinearVelocity = Vector3.zero
-                            task.wait(0.15)
+
                             if App.State.settings.autoOil and isCurrentGen() then
                                 App.Services.VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
                                 local holdTime = tick()
-                                while tick() - holdTime < 3.2 and App.State.settings.autoOil and App.State.isScriptActive and isCurrentGen() and isCarryingCollectible(char) do task.wait(0.1) end
+                                while tick() - holdTime < 3.2 and App.State.settings.autoOil and App.State.isScriptActive and isCurrentGen() do task.wait(0.1) end
                                 App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
                             end
                         end
@@ -13824,12 +12518,8 @@ modScope:trackTask(spawnSupervised("autofarm#3", function()
                     local gs = workspace:FindFirstChild("Game Systems")
                     local col = gs and gs:FindFirstChild("Collectibles Workspace")
                     local oilFolder = col and (col:FindFirstChild("OilBarrel") or col:FindFirstChild("oilbarrel"))
-                    local turnInCFForScan = getTurnInCFrame()
-                    local turnInPosForScan = turnInCFForScan and turnInCFForScan.Position or nil
-                    local targetOilOutside = nil
-                    local bestDistOutside = math.huge
-                    local targetOilInside = nil
-                    local bestDistInside = math.huge
+                    local targetOil = nil
+                    local bestDist = math.huge
                     if oilFolder then
                         for _, item in ipairs(oilFolder:GetChildren()) do
                             if item:IsA("Model") and not item:GetAttribute("Disabled") then
@@ -13840,30 +12530,21 @@ modScope:trackTask(spawnSupervised("autofarm#3", function()
                                 end
                                 local part = item:FindFirstChild("MainPart") or item:FindFirstChild("mainpart")
                                 if part then
-                                    local inTurnInZone = turnInPosForScan and (part.Position - turnInPosForScan).Magnitude <= 75
-                                    if inTurnInZone then
+                                    if not isPlayerNearby(part.Position, 200, App.State.LocalPlayer, true, item) then
                                         local dist = (part.Position - hrp.Position).Magnitude
-                                        if dist < bestDistInside then
-                                            bestDistInside = dist
-                                            targetOilInside = item
-                                        end
-                                    elseif not isPlayerNearby(part.Position, 200, App.State.LocalPlayer, true, item) then
-                                        local dist = (part.Position - hrp.Position).Magnitude
-                                        if dist < bestDistOutside then
-                                            bestDistOutside = dist
-                                            targetOilOutside = item
+                                        if dist < bestDist then
+                                            bestDist = dist
+                                            targetOil = item
                                         end
                                     end
                                 end
                             end
                         end
                     end
-                    local targetOil = targetOilOutside or targetOilInside
                     if targetOil then
-                        oilPickedFromOutside = (targetOilOutside ~= nil)
                         local part = targetOil:FindFirstChild("MainPart") or targetOil:FindFirstChild("mainpart")
                         if part and isPartStationary(part) and App.State.settings.autoOil then
-                            App.Features.Arbiter.take("autoOil")
+                            App.State.autofarmOwner = "autoOil"
                             hrp.CFrame = part.CFrame + Vector3.new(0, 6, 0)
                             hrp.AssemblyLinearVelocity = Vector3.zero
                             task.wait(0.1)
@@ -13901,17 +12582,16 @@ modScope:trackTask(spawnSupervised("autofarm#3", function()
                                     App.Services.VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
                                     local pickedUp = isCarryingCollectible(char) or (not targetOil.Parent) or (oPrompt and (not oPrompt.Parent or not oPrompt.Enabled))
                                     if pickedUp then
-                                        oilCarryUntil = oilPickedFromOutside and (tick() + 20) or 0
                                         App.State.activeCollectibleOwner = "autoOil"
-                                        App.Features.Arbiter.take("autoOil")
+                                        App.State.autofarmOwner = "autoOil"
                                     elseif App.State.autofarmOwner == "autoOil" then
                                         App.State.autofarmOwner = nil
                                     end
                                     if pickedUp and App.State.settings.autoOil and isCurrentGen() then
-                                        local destCF = getTurnInCFrame()
+                                        local turnPart = select(1, findCollectorPromptPart())
+                                        local destCF = (turnPart and (turnPart.CFrame + Vector3.new(0, 3, 0))) or App.State.baseSpawnCFrame or (App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame())
                                         if destCF then
-                                            hrp.CFrame = oilPickedFromOutside and (destCF * CFrame.new(10, 0, 0)) or destCF
-                                            hrp.AssemblyLinearVelocity = Vector3.zero
+                                            App.State.execState.tweenUnderground(hrp, destCF, "autoOil")
                                         end
                                     end
                                 elseif App.State.autofarmOwner == "autoOil" then
@@ -13923,10 +12603,6 @@ modScope:trackTask(spawnSupervised("autofarm#3", function()
                 end
             end
         else
-            if wasAutoOil and not App.State.settings.autoOil and App.State.isScriptActive and isCurrentGen() and oilCarryUntil > tick() then
-                showTurnInCountdown("autoOil", "oil", function() return oilCarryUntil end)
-            end
-            setFarmNoFall("autoOil", false)
             if wasAutoOil then
                 finishCarriedOilAndReturn(originalPos)
             end
@@ -13934,7 +12610,6 @@ modScope:trackTask(spawnSupervised("autofarm#3", function()
             firstOilTurnIn = true
             originalPos = nil
         end
-        App.Features.Arbiter.done("autoOil")
         task.wait(0.1)
     end
 end))
@@ -13992,7 +12667,7 @@ end))
             if App.State.isFinishingCollectible
                 or App.State.activeCollectibleOwner == "autoCrates"
                 or App.State.activeCollectibleOwner == "autoOil"
-                or App.Features.Arbiter.blocked("autoAirdrop") then
+                or (App.State.autofarmOwner ~= nil and App.State.autofarmOwner ~= "autoAirdrop") then
                 task.wait(0.1)
                 continue
             end
@@ -14013,13 +12688,13 @@ end))
                         if App.State.autofarmOwner == "autoAirdrop" then App.State.autofarmOwner = nil end
                     end
                     local ownedByOther = (App.State.activeCollectibleOwner == "autoCrates" or App.State.activeCollectibleOwner == "autoOil")
-                        or App.Features.Arbiter.blocked("autoAirdrop")
+                        or (App.State.autofarmOwner ~= nil and App.State.autofarmOwner ~= "autoAirdrop")
                     if ownedByOther then
                         task.wait(0.1)
                         continue
                     end
                     if carrying then
-                        App.Features.Arbiter.take("autoAirdrop") 
+                        App.State.autofarmOwner = "autoAirdrop" 
                         hasMovedForAirdrop = true
                         local part, turnPrompt = findCollectorPromptPart()
                         local targetCFrame = (part and (part.CFrame + Vector3.new(0, 3, 0))) or App.State.baseSpawnCFrame or (App.State.getBaseCashPointCFrame and App.State.getBaseCashPointCFrame())
@@ -14117,21 +12792,19 @@ end))
                                 returnToOriginalPos(hrp)
                             end
                             if App.UI.sendBindNotification then App.UI.sendBindNotification("Airdrop was skipped, other players was nearby") end
-                            App.Features.Arbiter.done("autoAirdrop")
                             task.wait(1)
                             continue
                         end
 
                         if targetObj and mainPartForTarget then
                             if not isPartStationary(mainPartForTarget) or not App.State.settings.autoAirdrop then
-                                App.Features.Arbiter.done("autoAirdrop")
                                 task.wait(0.2)
                                 continue
                             end
 
                             local lowerName = string.lower(targetObj.Name)
                             local isOilAirdrop = string.find(lowerName, "oil", 1, true) ~= nil
-                            App.Features.Arbiter.take("autoAirdrop")
+                            App.State.autofarmOwner = "autoAirdrop"
                             hasMovedForAirdrop = true
 
                             if isOilAirdrop then
@@ -14165,7 +12838,7 @@ end))
                                         local pickedUp = isCarryingCollectible(char) or (not targetObj.Parent) or (oPrompt and (not oPrompt.Parent or not oPrompt.Enabled))
                                         if pickedUp then
                                             App.State.activeCollectibleOwner = "autoAirdrop"
-                                            App.Features.Arbiter.take("autoAirdrop")
+                                            App.State.autofarmOwner = "autoAirdrop"
                                             airdropFails[targetObj] = 0
                                             lastAirdrop = nil
                                             local turnPart = select(1, findCollectorPromptPart())
@@ -14274,7 +12947,6 @@ end))
                 hasMovedForAirdrop = false
                 lastAirdrop = nil
             end
-            App.Features.Arbiter.done("autoAirdrop")
             task.wait(0.2)
         end
     end))
@@ -14404,7 +13076,7 @@ end))
         while isCurrentGen() do
             if App.State.isFinishingCollectible
                 or App.State.activeCollectibleOwner ~= nil
-                or App.Features.Arbiter.blocked("autoDrones") then
+                or (App.State.autofarmOwner ~= nil and App.State.autofarmOwner ~= "autoDrones") then
                 task.wait(0.1)
                 continue
             end
@@ -14466,19 +13138,17 @@ end))
                             returnToOriginalDronePos(hrp)
                         end
                         if App.UI.sendBindNotification then App.UI.sendBindNotification("Drone was skipped, other players was nearby") end
-                        App.Features.Arbiter.done("autoDrones")
                         task.wait(1)
                         continue
                     end
 
                     if targetObj and mainPartForTarget then
                         if not isPartStationary(mainPartForTarget) or not App.State.settings.autoDrones then
-                            App.Features.Arbiter.done("autoDrones")
                             task.wait(0.2)
                             continue
                         end
 
-                        App.Features.Arbiter.take("autoDrones")
+                        App.State.autofarmOwner = "autoDrones"
                         hasMovedForDrone = true
 
                         hrp.CFrame = CFrame.new(mainPartForTarget.Position + Vector3.new(0, 3, 0))
@@ -14492,7 +13162,6 @@ end))
                         if isDroneUnderground(targetObj, mainPartForTarget, collectibles, char) then
                             ignoredDrones[targetObj] = tick()
                             returnToOriginalDronePos(hrp)
-                            App.Features.Arbiter.done("autoDrones")
                             task.wait(0.2)
                             continue
                         end
@@ -14569,12 +13238,10 @@ end))
                 hasMovedForDrone = false
                 lastDrone = nil
             end
-            App.Features.Arbiter.done("autoDrones")
             task.wait(0.2)
         end
     end))
 end
-
 
 modScope:trackTask(task.spawn(function()
     if not isCurrentGen() then return end
@@ -14847,21 +13514,14 @@ do
             -- Sound.Played event is still used to learn unknown asset IDs once.
             if method == "Play" or method == "Resume" then
                 local okSound, isSound = pcall(function() return self:IsA("Sound") end)
-                if okSound and isSound then
-                    if App.Features.shouldSuppressGameHitSound and App.Features.shouldSuppressGameHitSound(self) then
-                        return nil
-                    end
-                    if App.Features.recordRecentHitSoundCandidate then
-                        App.Features.recordRecentHitSoundCandidate(self)
-                    end
+                if okSound and isSound and App.Features.shouldSuppressGameHitSound
+                    and App.Features.shouldSuppressGameHitSound(self) then
+                    return nil
                 end
             elseif method == "PlayLocalSound" and self == App.Services.SoundService then
                 local sound = args[1]
                 if App.Features.shouldSuppressGameHitSound and App.Features.shouldSuppressGameHitSound(sound) then
                     return nil
-                end
-                if App.Features.recordRecentHitSoundCandidate then
-                    App.Features.recordRecentHitSoundCandidate(sound)
                 end
             end
         end
