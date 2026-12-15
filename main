@@ -12973,6 +12973,64 @@ end))
     local ignoredDrones = setmetatable({}, {__mode = "k"})
     local droneFails = setmetatable({}, {__mode = "k"})
     local lastDrone = nil
+    local droneCarryUntil = 0 -- невидимый таймер: 20 сек после подбора дрона
+    local droneCountdownCard = nil
+
+    local function showDroneCountdown()
+        if droneCountdownCard and droneCountdownCard.Parent then return end
+        local parent = App.UI and App.UI.NotifGui
+        if not parent or not parent.Parent then return end
+        local TS = App.Services.TweenService
+        local card = Instance.new("Frame", parent)
+        card.Name = "DroneCountdownCard"
+        card.Size = UDim2.new(0, 250, 0, 34)
+        card.AnchorPoint = Vector2.new(0.5, 0)
+        card.Position = UDim2.new(0.5, 0, 0, -56)
+        card.BackgroundColor3 = App.UI.Theme.PanelBG
+        card.BackgroundTransparency = 0.08
+        card.ZIndex = 50
+        Instance.new("UICorner", card).CornerRadius = UDim.new(0, 6)
+        local st = Instance.new("UIStroke", card)
+        st.Color = App.UI.Theme.Border
+        st.Thickness = 1
+        local lbl = Instance.new("TextLabel", card)
+        lbl.Size = UDim2.new(1, -16, 1, 0)
+        lbl.Position = UDim2.new(0, 8, 0, 0)
+        lbl.BackgroundTransparency = 1
+        lbl.TextColor3 = App.UI.Theme.TextMain
+        lbl.Font = Enum.Font.GothamBold
+        lbl.TextSize = 12
+        lbl.ZIndex = 51
+        lbl.Text = ""
+        droneCountdownCard = card
+        TS:Create(card, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Position = UDim2.new(0.5, 0, 0, 12)}):Play()
+
+        local function closeCard()
+            if droneCountdownCard == card then droneCountdownCard = nil end
+            if not card.Parent then return end
+            local tw = TS:Create(card, TweenInfo.new(0.3, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {Position = UDim2.new(0.5, 0, 0, -56), BackgroundTransparency = 1})
+            TS:Create(lbl, TweenInfo.new(0.2), {TextTransparency = 1}):Play()
+            TS:Create(st, TweenInfo.new(0.2), {Transparency = 1}):Play()
+            tw:Play()
+            tw.Completed:Connect(function() pcall(function() card:Destroy() end) end)
+        end
+
+        task.spawn(function()
+            local finished = false
+            while App.State.isScriptActive and isCurrentGen() and card.Parent do
+                if App.State.settings.autoDrones then break end -- снова включили автосбор
+                local remaining = droneCarryUntil - tick()
+                if remaining <= 0 then finished = true; break end
+                lbl.Text = string.format("You can turn in drones in %ds", math.ceil(remaining))
+                task.wait(0.2)
+            end
+            if finished and App.State.isScriptActive and isCurrentGen() and card.Parent then
+                lbl.Text = "You can turn in drones now"
+                task.wait(2)
+            end
+            closeCard()
+        end)
+    end
 
     modScope:trackTask(spawnSupervised("autofarm#5", function()
         local function returnToOriginalDronePos(hrp)
@@ -13136,6 +13194,7 @@ end))
 
                                 if pickedUp then
                                     task.wait(0.15)
+                                    droneCarryUntil = tick() + 20
                                     droneFails[targetObj] = 0
                                     lastDrone = nil
                                 else
@@ -13163,6 +13222,9 @@ end))
                     end
                 end
             else
+                if wasAutoDrones and not App.State.settings.autoDrones and App.State.isScriptActive and isCurrentGen() and droneCarryUntil > tick() then
+                    showDroneCountdown()
+                end
                 if wasAutoDrones then
                     local char = App.State.LocalPlayer.Character
                     local hrp = char and char:FindFirstChild("HumanoidRootPart")
