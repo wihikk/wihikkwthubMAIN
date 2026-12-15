@@ -1041,7 +1041,7 @@ end
 -- === MODULE: core/state.lua ===
 do
 App.State.settings = {
-    aimbot = false, wallCheck = false, noAimbotOnFriends = false, fovEnabled = true, fov = 120, smoothness = 0,
+    aimbot = false, aimbotTarget = "Head", wallCheck = false, noAimbotOnFriends = false, fovEnabled = true, fov = 120, smoothness = 0,
     predict = true, predictStrength = 5, autoPredict = false, autoPredictCalibration = 2750,
     shootWhileSprinting = false, hitboxExpander = false, hitboxSize = 5,
     esp = true, espBoxes = true, espHealth = true, espDist = true, espNames = true, espTeams = true, espTeamsWhite = true, weapon = true,
@@ -6290,6 +6290,17 @@ do
     end
 
     local playHitSound
+    local function isConfirmedLocalMarkerSound(snd)
+        if not snd or not snd:IsA("Sound") then return false end
+        local rep = App.Services.ReplicatedStorage
+        if (rep and snd:IsDescendantOf(rep)) or snd:IsDescendantOf(workspace) then return false end
+        if isLearnedHitSound(snd) then return true end
+        local lowerN = string.lower(tostring(snd.Name or ""))
+        local compactN = string.gsub(lowerN, "[%s_%-]", "")
+        if string.find(compactN, "hitmarker", 1, true) ~= nil then return true end
+        return lowerN == "hit" or string.match(lowerN, "^hit[%s_%-]") ~= nil or string.match(lowerN, "[%s_%-]hit$") ~= nil
+    end
+
     local function watchGameSound(snd)
         if not snd or not snd:IsA("Sound") or hookedHitSounds[snd] then return end
         if snd:IsDescendantOf(workspace) then return end
@@ -6300,7 +6311,9 @@ do
         table.insert(App.State.scriptConnections, snd.Played:Connect(function()
             if App.State.settings.hitSound == "none" then return end
             if isGameHitSound(snd) or isLearnedHitSound(snd) then
-                lastGameHitMarkerTime = tick()
+                if isConfirmedLocalMarkerSound(snd) then
+                    lastGameHitMarkerTime = tick()
+                end
                 syncSoundObjectMute(snd)
                 return
             end
@@ -6311,7 +6324,9 @@ do
         table.insert(App.State.scriptConnections, snd:GetPropertyChangedSignal("Playing"):Connect(function()
             if snd.Playing and App.State.settings.hitSound ~= "none" then
                 if isGameHitSound(snd) or isLearnedHitSound(snd) then
-                    lastGameHitMarkerTime = tick()
+                    if isConfirmedLocalMarkerSound(snd) then
+                        lastGameHitMarkerTime = tick()
+                    end
                     syncSoundObjectMute(snd)
                 end
             end
@@ -6579,7 +6594,7 @@ do
         end
     end))
 
-    local tagNames = { "creator", "Creator", "Attacker", "attacker", "LastDamager", "lastDamager", "LastHitBy", "Killer", "killer" }
+    local tagNames = { "creator", "Creator", "Attacker", "attacker", "LastDamager", "lastDamager", "Damager", "damager", "LastAttacker", "lastAttacker", "DamageBy", "damageBy", "Shooter", "shooter", "LastHitBy", "Killer", "killer" }
     local function isLocalPlayerAttacker(hum, char)
         for _, tName in ipairs(tagNames) do
             local tag = (hum and hum:FindFirstChild(tName)) or (char and char:FindFirstChild(tName))
@@ -6592,6 +6607,12 @@ do
                     end
                 elseif tag:IsA("StringValue") and tag.Value ~= "" then
                     if tag.Value == App.State.LocalPlayer.Name or tag.Value == App.State.LocalPlayer.DisplayName then
+                        return true
+                    else
+                        return false
+                    end
+                elseif (tag:IsA("IntValue") or tag:IsA("NumberValue")) and tag.Value > 0 then
+                    if tag.Value == App.State.LocalPlayer.UserId then
                         return true
                     else
                         return false
@@ -6628,9 +6649,25 @@ do
                         lastHealth = newHealth
                         if App.State.settings.hitSound == "none" or dmg <= 1 then return end
 
+                        local function canLocalPlayerDealDamage()
+                            local myChar = App.State.LocalPlayer.Character
+                            if not myChar then return false end
+                            local isFiring = App.Services.UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or (tick() - lastClickTime < 0.5)
+                            if not isFiring then return false end
+                            local myHum = myChar:FindFirstChildOfClass("Humanoid")
+                            if myHum and myHum.SeatPart then return true end
+                            local heldTool = myChar:FindFirstChildOfClass("Tool")
+                            return heldTool ~= nil and (not App.Features.isWeaponTool or App.Features.isWeaponTool(heldTool))
+                        end
+
                         local attr = isLocalPlayerAttacker(hum, char)
                         if attr == false then return end
-                        if attr == true or (tick() - lastGameHitMarkerTime) < 0.25 then
+                        if attr == true then
+                            learnHitSoundsFromRecentPlayback()
+                            playHitSound()
+                            return
+                        end
+                        if (tick() - lastGameHitMarkerTime) < 0.22 and canLocalPlayerDealDamage() then
                             learnHitSoundsFromRecentPlayback()
                             playHitSound()
                             return
@@ -6642,7 +6679,12 @@ do
 
                             local recheck = isLocalPlayerAttacker(hum, char)
                             if recheck == false then return end
-                            if recheck == true or (tick() - lastGameHitMarkerTime) < 0.25 then
+                            if recheck == true then
+                                learnHitSoundsFromRecentPlayback()
+                                playHitSound()
+                                return
+                            end
+                            if (tick() - lastGameHitMarkerTime) < 0.22 and canLocalPlayerDealDamage() then
                                 learnHitSoundsFromRecentPlayback()
                                 playHitSound()
                                 return
@@ -6650,9 +6692,10 @@ do
 
                             local myChar = App.State.LocalPlayer.Character
                             local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
-                            local holdsTool = myChar and myChar:FindFirstChildOfClass("Tool") ~= nil
-                            if not holdsTool or not myHrp then return end
-                            if not (App.Services.UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or (tick() - lastClickTime < 0.65)) then
+                            local heldTool = myChar and myChar:FindFirstChildOfClass("Tool")
+                            local isWeapon = heldTool and (not App.Features.isWeaponTool or App.Features.isWeaponTool(heldTool))
+                            if not isWeapon or not myHrp then return end
+                            if not (App.Services.UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or (tick() - lastClickTime < 0.28)) then
                                 return
                             end
 
@@ -6661,9 +6704,12 @@ do
                             if not targetPart or not cam then return end
                             local dist = (targetPart.Position - myHrp.Position).Magnitude
                             local dir = (targetPart.Position - cam.CFrame.Position)
-                            if dir.Magnitude > 0 and (dist <= 25 or cam.CFrame.LookVector:Dot(dir.Unit) > 0.90) then
-                                learnHitSoundsFromRecentPlayback()
-                                playHitSound()
+                            if dir.Magnitude > 0 then
+                                local dot = cam.CFrame.LookVector:Dot(dir.Unit)
+                                if (dist <= 10 and dot > 0.85) or dot > 0.97 then
+                                    learnHitSoundsFromRecentPlayback()
+                                    playHitSound()
+                                end
                             end
                         end)
                     end)
@@ -7315,6 +7361,7 @@ do
         shootWhileSprinting = "boolean", noExplosions = "boolean", antiAfk = "boolean", autoExecute = "boolean", quietVehicleEngine = "boolean", hideScriptInterface = "boolean",
         esp = "boolean", espBoxes = "boolean", espNames = "boolean", espDist = "boolean",
         espHealth = "boolean", espTeams = "boolean", espTeamsWhite = "boolean", weapon = "boolean",
+        aimbotTarget = { type = "string", allowed = { Head = true, Body = true } },
         chams = "boolean", chamsPriority = { type = "string", allowed = { Character = true, Center = true } },
         tracers = "boolean", espMaxDist = { type = "number", min = 100, max = 5000 },
         vehicleEsp = "boolean", vehicleEspTypes = "table", submarineEsp = "boolean", uavEsp = "boolean",
@@ -8457,6 +8504,63 @@ do
 do
     local g = App.UI.Factories.createGroup(App.UI.Pages.CombatLeft)
     App.UI.Factories.createToggle("Aimbot (RMB)", g, "aimbot")
+    do
+        local AimTargetCont = Instance.new("Frame", g)
+        AimTargetCont.Size = UDim2.new(1, 0, 0, 34)
+        AimTargetCont.BackgroundTransparency = 1
+        local AimTargetBtn = Instance.new("TextButton", AimTargetCont)
+        AimTargetBtn.Size = UDim2.new(1, -24, 0, 26)
+        AimTargetBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+        AimTargetBtn.Position = UDim2.new(0.5, 0, 0.5, 0)
+        AimTargetBtn.TextColor3 = App.UI.Theme.TextMain
+        AimTargetBtn.Font = Enum.Font.GothamMedium
+        AimTargetBtn.TextSize = 12
+        AimTargetBtn.AutoButtonColor = false
+        AimTargetBtn.BackgroundColor3 = App.UI.Theme.OffColor
+        Instance.new("UICorner", AimTargetBtn).CornerRadius = UDim.new(0, 4)
+        local AimTargetStroke = Instance.new("UIStroke", AimTargetBtn)
+        AimTargetStroke.Color = App.UI.Theme.Border
+        AimTargetStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+
+        local aimTargetHovered = false
+        AimTargetBtn.MouseEnter:Connect(function()
+            aimTargetHovered = true
+            App.Services.TweenService:Create(AimTargetBtn, TweenInfo.new(0.15), { BackgroundColor3 = Color3.fromRGB(36, 36, 46) }):Play()
+        end)
+        AimTargetBtn.MouseLeave:Connect(function()
+            aimTargetHovered = false
+            App.Services.TweenService:Create(AimTargetBtn, TweenInfo.new(0.15), { BackgroundColor3 = App.UI.Theme.OffColor }):Play()
+        end)
+
+        local function refreshAimTargetText()
+            local t = (App.State.settings.aimbotTarget == "Body") and "Body" or "Head"
+            AimTargetBtn.Text = "Aim Target: " .. t
+        end
+        refreshAimTargetText()
+
+        App.State.uiUpdaters.aimbotTarget = function(val, silent)
+            App.State.settings.aimbotTarget = (val == "Body") and "Body" or "Head"
+            refreshAimTargetText()
+            if not silent then
+                App.Services.TweenService:Create(AimTargetBtn, TweenInfo.new(0.1, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+                    BackgroundColor3 = App.UI.Theme.Accent,
+                    TextColor3 = Color3.fromRGB(0, 0, 0)
+                }):Play()
+                task.delay(0.12, function()
+                    if not AimTargetBtn or not AimTargetBtn.Parent then return end
+                    App.Services.TweenService:Create(AimTargetBtn, TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+                        BackgroundColor3 = aimTargetHovered and Color3.fromRGB(36, 36, 46) or App.UI.Theme.OffColor,
+                        TextColor3 = App.UI.Theme.TextMain
+                    }):Play()
+                end)
+            end
+        end
+
+        AimTargetBtn.MouseButton1Click:Connect(function()
+            local nextVal = (App.State.settings.aimbotTarget == "Body") and "Head" or "Body"
+            App.State.uiUpdaters.aimbotTarget(nextVal)
+        end)
+    end
     App.UI.Factories.createToggle("Wall Check", g, "wallCheck")
     App.UI.Factories.createToggle(App.State.isWarTycoon and "Aimbot & Silent Aim FOV" or "Aimbot FOV", g, "fovEnabled")
     App.UI.Factories.createSlider("FOV Size", g, 20, 350, App.State.settings.fov, 5, "fov")
@@ -10875,14 +10979,14 @@ modScope:trackConn(App.Services.RunService.Heartbeat:Connect(function()
     end
 end))
 
-App.Features.checkVisibility = function(targetChar)
-    local head = targetChar:FindFirstChild("Head")
-    if not head then return false end
+App.Features.checkVisibility = function(targetChar, targetPart)
+    local aimPart = (targetPart and targetPart.Parent) and targetPart or targetChar:FindFirstChild("Head") or targetChar:FindFirstChild("HumanoidRootPart")
+    if not aimPart then return false end
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
     params.FilterDescendantsInstances = {App.State.LocalPlayer.Character, targetChar}
     params.IgnoreWater = true
-    return not workspace:Raycast(App.State.Camera.CFrame.Position, head.Position - App.State.Camera.CFrame.Position, params)
+    return not workspace:Raycast(App.State.Camera.CFrame.Position, aimPart.Position - App.State.Camera.CFrame.Position, params)
 end
 
 
@@ -10917,6 +11021,16 @@ do
             fovTargetTrans = 0
         end
 
+        local function getAimPart(cached, char)
+            if not cached then return nil end
+            if App.State.settings.aimbotTarget == "Body" then
+                if cached.hrp and cached.hrp.Parent then return cached.hrp end
+                local torso = char and (char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso"))
+                if torso and torso.Parent then return torso end
+            end
+            return (cached.head and cached.head.Parent) and cached.head or cached.hrp
+        end
+
         if App.State.settings.aimbot then
             local isAimHeld = App.Services.UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) or App.State.execState.isMobile
             if isAimHeld and App.State.activeTarget and App.State.activeTarget.Parent == App.Services.Players and App.State.activeTarget ~= App.State.LocalPlayer and not App.State.settings.whitelist[App.State.activeTarget.Name] and (not App.State.settings.noAimbotOnFriends or not App.State.execState.isFriend(App.State.activeTarget)) then
@@ -10934,11 +11048,12 @@ do
                             aCached = nil
                         end
                     end
-                    if aCached and aCached.hum.Health > 0 and (not App.State.settings.teamCheck or App.State.LocalPlayer.Team == nil or App.State.activeTarget.Team ~= App.State.LocalPlayer.Team) then
-                        local pos, onScreen = App.State.Camera:WorldToViewportPoint(aCached.head.Position)
+                    local aPart = getAimPart(aCached, aChar)
+                    if aCached and aPart and aCached.hum.Health > 0 and (not App.State.settings.teamCheck or App.State.LocalPlayer.Team == nil or App.State.activeTarget.Team ~= App.State.LocalPlayer.Team) then
+                        local pos, onScreen = App.State.Camera:WorldToViewportPoint(aPart.Position)
                         if onScreen and pos.Z > 0 then
                             local dist = (mouseLoc - Vector2.new(pos.X, pos.Y)).Magnitude
-                            if dist <= trackDist and (not App.State.settings.wallCheck or App.Features.checkVisibility(aChar)) then
+                            if dist <= trackDist and (not App.State.settings.wallCheck or App.Features.checkVisibility(aChar, aPart)) then
                                 closestForDamage = App.State.activeTarget
                             end
                         end
@@ -10963,13 +11078,14 @@ do
                                     cached = nil
                                 end
                             end
-                            if cached and cached.hum.Health > 0 then
+                            local aimPart = getAimPart(cached, char)
+                            if cached and aimPart and cached.hum.Health > 0 then
                                 if not App.State.settings.teamCheck or App.State.LocalPlayer.Team == nil or player.Team ~= App.State.LocalPlayer.Team then
-                                    local pos, onScreen = App.State.Camera:WorldToViewportPoint(cached.head.Position)
+                                    local pos, onScreen = App.State.Camera:WorldToViewportPoint(aimPart.Position)
                                     if onScreen and pos.Z > 0 then
                                         local dist = (mouseLoc - Vector2.new(pos.X, pos.Y)).Magnitude
                                         if dist <= trackDist then
-                                            if not App.State.settings.wallCheck or App.Features.checkVisibility(char) then
+                                            if not App.State.settings.wallCheck or App.Features.checkVisibility(char, aimPart) then
                                                 trackDist = dist
                                                 closestForDamage = player
                                             end
@@ -10985,10 +11101,11 @@ do
 
             if isAimHeld and App.State.activeTarget then
                 local tCache = App.State.execState.r6Cache[App.State.activeTarget]
-                if tCache and tCache.head and tCache.head.Parent then
+                local tAimPart = getAimPart(tCache, App.State.activeTarget.Character)
+                if tCache and tAimPart and tAimPart.Parent then
                     targetLocked = true
                     targetFovColor = Color3.fromRGB(255, 50, 50)
-                    local aimPos = tCache.head.Position
+                    local aimPos = tAimPart.Position
                     local tHrp = (tCache.hrp and tCache.hrp.Parent) and tCache.hrp or (App.State.activeTarget.Character and App.State.activeTarget.Character:FindFirstChild("HumanoidRootPart"))
                     if tHrp then
                         if App.State.settings.autoPredict then
@@ -11694,21 +11811,30 @@ end)
 if App.UI and App.UI.setLoadingProgress then App.UI.setLoadingProgress(0.85) end
 -- === MODULE: features/visuals.lua ===
 App.Modules.run("features/visuals", function(modScope)
+local deadEntityModels = setmetatable({}, {__mode = "k"})
 App.Features.getEntityData = function(model)
     if not model then return nil end
+    if deadEntityModels[model] then
+        return { dead = true, hasHealth = true, seats = {}, visibleParts = {} }
+    end
     local cachedData = App.State.entityDataCache[model]
     if cachedData then
         local a, h = cachedData.anchor, cachedData.healthNode
+        if (h and not h:IsDescendantOf(model)) or (a and not a:IsDescendantOf(model)) then
+            deadEntityModels[model] = true
+            cachedData.dead = true
+            return cachedData
+        end
         local ttl = (cachedData.hasHealth and cachedData.visibleParts and #cachedData.visibleParts > 0) and 30 or 1
-        if (tick() - cachedData.t) < ttl and (not a or a:IsDescendantOf(model)) and (not h or h:IsDescendantOf(model)) then
+        if (tick() - cachedData.t) < ttl then
             cachedData.owner = model:GetAttribute("Owner")
             cachedData.team = model:GetAttribute("Team")
             return cachedData
         end
-        App.State.entityDataCache[model] = nil -- anchor/health node gone or cache too old (e.g. model was cached while still streaming in)
+        App.State.entityDataCache[model] = nil
     end
     
-    local data = { t = tick(), seats = {}, healthNode = nil, hasHealth = false, owner = model:GetAttribute("Owner"), team = model:GetAttribute("Team"), anchor = nil, offset = CFrame.new(), size = Vector3.new(), visibleParts = {} }
+    local data = { t = tick(), seats = {}, healthNode = nil, hasHealth = false, deadFlagNode = nil, owner = model:GetAttribute("Owner"), team = model:GetAttribute("Team"), anchor = nil, offset = CFrame.new(), size = Vector3.new(), visibleParts = {} }
     local parts = {}
 
     local directHealth = model:FindFirstChild("Health")
@@ -11728,8 +11854,16 @@ App.Features.getEntityData = function(model)
         if d:IsA("VehicleSeat") or d:IsA("Seat") then
             table.insert(data.seats, d)
             if not data.anchor then data.anchor = d end
+        elseif d:IsA("BoolValue") and not data.deadFlagNode then
+            local ld = string.lower(d.Name)
+            if ld == "destroyed" or ld == "dead" or ld == "exploded" or ld == "detonated" or ld == "broken" or ld == "isdead" then
+                data.deadFlagNode = d
+            elseif ld == "alive" or ld == "active" then
+                data.aliveFlagNode = d
+            end
         elseif not data.healthNode then
-            if d.Name == "Health" and d:IsA("ValueBase") then
+            local ld = string.lower(d.Name)
+            if (ld == "health" or ld == "hp" or ld == "currenthealth" or ld == "dronehealth" or ld == "vehiclehealth" or ld == "hull") and d:IsA("ValueBase") then
                 local pName = d.Parent and string.lower(d.Parent.Name) or ""
                 if d.Parent == model or pName == "stats" or pName == "values" or pName == "config" or pName == "settings" then
                     data.healthNode = d
@@ -11803,11 +11937,22 @@ end
 
 App.Features.checkEntityHealth = function(model)
     if not model or not model.Parent or not model:IsDescendantOf(workspace) then return false, 0, true end
-    if model:GetAttribute("Destroyed") == true or model:GetAttribute("Dead") == true or model:GetAttribute("Exploded") == true or model:GetAttribute("IsDead") == true or model:GetAttribute("Active") == false then
+    if deadEntityModels[model] then return false, 0, true end
+    if model:GetAttribute("Destroyed") == true or model:GetAttribute("Dead") == true or model:GetAttribute("Exploded") == true or model:GetAttribute("Detonated") == true or model:GetAttribute("Broken") == true or model:GetAttribute("IsDead") == true or model:GetAttribute("Active") == false then
+        deadEntityModels[model] = true
         return false, 0, true
     end
     local data = App.Features.getEntityData(model)
     if not data then return false, 100, false end
+    if data.dead then return false, 0, true end
+    if data.deadFlagNode and data.deadFlagNode.Parent and data.deadFlagNode.Value == true then
+        deadEntityModels[model] = true
+        return false, 0, true
+    end
+    if data.aliveFlagNode and data.aliveFlagNode.Parent and data.aliveFlagNode.Value == false then
+        deadEntityModels[model] = true
+        return false, 0, true
+    end
 
     if data.visibleParts and #data.visibleParts > 0 then
         local anyVisible = false
@@ -11825,7 +11970,10 @@ App.Features.checkEntityHealth = function(model)
     local hpNum = 100
     local hasHealth = false
     local attrHealth = model:GetAttribute("Health")
-    if attrHealth == nil then attrHealth = model:GetAttribute("HP") end
+    if attrHealth == nil then attrHealth = model:GetAttribute("HP") or model:GetAttribute("CurrentHealth") end
+    if attrHealth == nil and data.anchor and data.anchor.Parent then
+        attrHealth = data.anchor:GetAttribute("Health") or data.anchor:GetAttribute("HP")
+    end
     if data.hasHealth and data.healthNode then
         if not data.healthNode.Parent then
             if type(attrHealth) == "number" and attrHealth > 0.05 then
@@ -11841,8 +11989,8 @@ App.Features.checkEntityHealth = function(model)
                 hpNum = data.healthNode.Value
             end
             hasHealth = true
-            if hpNum <= 0.05 and type(attrHealth) == "number" and attrHealth > 0.05 then
-                hpNum = attrHealth
+            if type(attrHealth) == "number" and attrHealth <= 0.05 then
+                hpNum = 0
             end
         end
     else
