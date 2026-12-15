@@ -5992,9 +5992,16 @@ do
     local function isGameHitSound(snd)
         if not snd or not snd:IsA("Sound") then return false end
         local lowerName = string.lower(snd.Name)
+        if string.find(lowerName, "customhitsound", 1, true) ~= nil then return false end
         local compactName = string.gsub(lowerName, "[%s_%-]", "")
-        return string.find(compactName, "hitmarker", 1, true) ~= nil
-            or lowerName == "hit"
+        if string.find(compactName, "hitmarker", 1, true) ~= nil then
+            return true
+        end
+        local parent = snd.Parent
+        if snd:IsDescendantOf(workspace) and parent and (parent:IsA("BasePart") or parent:IsA("Attachment")) then
+            return false
+        end
+        return lowerName == "hit"
             or string.match(lowerName, "^hit[%s_%-]") ~= nil
             or string.match(lowerName, "[%s_%-]hit$") ~= nil
             or string.find(lowerName, "marker", 1, true) ~= nil
@@ -6043,22 +6050,31 @@ do
         local player = App.State.LocalPlayer
         local character = player and player.Character
         local current = snd.Parent
+        if not current then return false end
+        -- Never learn 3D positional / world / weapon / character sounds (gunshots, impacts, explosions).
+        if snd:IsDescendantOf(workspace) or current:IsA("BasePart") or current:IsA("Attachment") then
+            return false
+        end
         while current and current ~= game do
-            -- Never learn sounds owned by a Tool or the local character: these are
-            -- overwhelmingly weapon, reload, movement, or character effects.
             if current:IsA("Tool") or (character and current == character) then
                 return false
             end
             current = current.Parent
         end
 
-        -- Hit markers can be parented under Workspace, SoundService, GUI, or
-        -- game-specific folders. Correlation with confirmed damage below is the
-        -- primary filter, not a hard-coded container whitelist.
+        local playerGui = player and player:FindFirstChildOfClass("PlayerGui")
+        local soundService = game:FindService("SoundService")
+        local inClientUiOrAudio = (playerGui and snd:IsDescendantOf(playerGui))
+            or (soundService and snd:IsDescendantOf(soundService))
+        if not inClientUiOrAudio then
+            return false
+        end
+
         local lowerName = string.lower(tostring(snd.Name or ""))
         local excluded = {
-            "customhitsound", "gunshot", "gunfire", "fireweapon", "shoot",
-            "reload", "equip", "unequip", "footstep", "footsteps",
+            "customhitsound", "gunshot", "gunfire", "fireweapon", "shoot", "shot",
+            "fire", "bullet", "whiz", "impact", "explosion", "boom", "casing", "shell",
+            "reload", "equip", "unequip", "footstep", "footsteps", "ricochet",
             "engine", "ambient", "music", "ui_click", "buttonclick",
             "jump", "land", "walk", "sprint",
         }
@@ -6073,7 +6089,7 @@ do
         local learnedAny = false
         for i = #recentSoundPlays, 1, -1 do
             local entry = recentSoundPlays[i]
-            if now - entry.time > 0.6 then
+            if now - entry.time > 0.18 then
                 table.remove(recentSoundPlays, i)
             elseif entry.sound and entry.sound.Parent and entry.sound.SoundId == entry.soundId then
                 local snd = entry.sound
