@@ -5189,10 +5189,36 @@ App.State.shared.refreshCustomTps = function()
             App.State.shared.customTpFavorites[name] = not App.State.shared.customTpFavorites[name]
             App.State.shared.saveCustomTps(); App.State.shared.refreshCustomTps()
         end)
+        local deleting = false
         DelBtn.MouseButton1Click:Connect(function()
+            if deleting then return end
+            deleting = true
             App.State.shared.customTps[name] = nil
             App.State.shared.customTpFavorites[name] = nil
-            App.State.shared.saveCustomTps(); App.State.shared.refreshCustomTps()
+            if App.State.shared.selectedCustomTp == name then
+                App.State.shared.selectedCustomTp = nil
+            end
+            App.State.shared.saveCustomTps()
+            Item.ClipsDescendants = true
+            SelectBtn.Active = false
+            DelBtn.Active = false
+            EditBtn.Active = false
+            FavBtn.Active = false
+            local twInfo = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            App.Services.TweenService:Create(ItemStroke, twInfo, {Transparency = 1}):Play()
+            App.Services.TweenService:Create(pickStroke, twInfo, {Transparency = 1}):Play()
+            App.Services.TweenService:Create(SelectBtn, twInfo, {TextTransparency = 1}):Play()
+            App.Services.TweenService:Create(DelBtn, twInfo, {TextTransparency = 1}):Play()
+            App.Services.TweenService:Create(FavBtn, twInfo, {TextTransparency = 1}):Play()
+            App.Services.TweenService:Create(EditBtn, twInfo, {TextTransparency = 1}):Play()
+            local delTw = App.Services.TweenService:Create(Item, twInfo, {
+                Size = UDim2.new(1, -12, 0, 0),
+                BackgroundTransparency = 1
+            })
+            delTw:Play()
+            delTw.Completed:Wait()
+            if Item and Item.Parent then Item:Destroy() end
+            App.State.shared.refreshCustomTps()
         end)
     end
 end
@@ -7788,7 +7814,11 @@ do
                 local pos = App.State.LocalPlayer.Character.HumanoidRootPart.CFrame
                 local name = "TP_" .. tostring(math.random(1000,9999))
                 if not App.State.shared.customTps then App.State.shared.customTps = {} end
+                local isFirst = (next(App.State.shared.customTps) == nil)
                 App.State.shared.customTps[name] = {X = pos.X, Y = pos.Y, Z = pos.Z}
+                if isFirst or not App.State.shared.selectedCustomTp or not App.State.shared.customTps[App.State.shared.selectedCustomTp] then
+                    App.State.shared.selectedCustomTp = name
+                end
                 if App.State.shared.saveCustomTps then App.State.shared.saveCustomTps() end
                 if App.State.shared.refreshCustomTps then App.State.shared.refreshCustomTps() end
             end
@@ -10863,6 +10893,7 @@ end
 modScope:trackConn(espMainConn)
 modScope:trackRenderStep(espBindId)
     App.Services.RunService:BindToRenderStep(espBindId, Enum.RenderPriority.Last.Value + 51, function()
+    if not App.State.isScriptActive then return end
     App.State.Camera = workspace.CurrentCamera
     if not App.State.Camera then return end
     if App.State.execState.isMobile then
@@ -13355,23 +13386,44 @@ do
         local isCurrentVersion = checkOwnsGeneration()
         local fadeTime = 0.35
 
+        for _, tw in ipairs(App.State.activeTweens) do pcall(function() tw:Cancel() end) end
+        table.clear(App.State.activeTweens)
+
         pcall(function()
             local ts = App.Services.TweenService
+            local fadeInfo = TweenInfo.new(fadeTime, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+            local collapseInfo = TweenInfo.new(fadeTime, Enum.EasingStyle.Sine, Enum.EasingDirection.In)
             local function fadeOut(parent)
                 if not parent then return end
                 for _, obj in ipairs(parent:GetDescendants()) do
-                    if obj:IsA("Frame") or obj:IsA("TextButton") or obj:IsA("TextBox") or obj:IsA("ScrollingFrame") then
-                        ts:Create(obj, TweenInfo.new(fadeTime), {BackgroundTransparency = 1}):Play()
+                    if obj:IsA("Frame") or obj:IsA("TextButton") or obj:IsA("TextBox") or obj:IsA("ScrollingFrame") or obj:IsA("ImageLabel") or obj:IsA("ImageButton") then
+                        ts:Create(obj, fadeInfo, {BackgroundTransparency = 1}):Play()
                     end
                     if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
-                        ts:Create(obj, TweenInfo.new(fadeTime), {TextTransparency = 1}):Play()
+                        ts:Create(obj, fadeInfo, {TextTransparency = 1}):Play()
+                    end
+                    if obj:IsA("ImageLabel") or obj:IsA("ImageButton") then
+                        ts:Create(obj, fadeInfo, {ImageTransparency = 1}):Play()
+                    end
+                    if obj:IsA("ScrollingFrame") then
+                        ts:Create(obj, fadeInfo, {ScrollBarImageTransparency = 1}):Play()
                     end
                     if obj:IsA("UIStroke") then
-                        ts:Create(obj, TweenInfo.new(fadeTime), {Transparency = 1}):Play()
+                        ts:Create(obj, fadeInfo, {Transparency = 1}):Play()
                     end
                 end
             end
             if isCurrentVersion then
+                if App.UI.Frame and App.UI.Frame.Visible then
+                    ts:Create(App.UI.Frame, collapseInfo, {Size = UDim2.new(0, App.UI.Frame.Size.X.Offset, 0, 0)}):Play()
+                end
+                if App.UI.Windows then
+                    for _, win in pairs(App.UI.Windows) do
+                        if typeof(win) == "Instance" and win:IsA("GuiObject") and win.Visible then
+                            ts:Create(win, collapseInfo, {Size = UDim2.new(0, 0, 0, win.Size.Y.Offset)}):Play()
+                        end
+                    end
+                end
                 fadeOut(App.UI.ScreenGui)
                 fadeOut(App.UI.StatsGui)
                 fadeOut(App.UI.NotifGui)
